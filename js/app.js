@@ -1,5 +1,4 @@
 /* Hyper CRM – demo app (vanilla JS, no build). State persists in localStorage. */
-(function () {
 'use strict';
 const D = window.CRM_DATA;
 const KEY = 'hypercrm-demo-v2';
@@ -8,7 +7,8 @@ const UI = {                        // transient UI state
   caseView: 'open', caseQ: '', fStatus: '', fOrigin: '', fLevel: '', fStore: '', fAgent: '',
   selected: new Set(), rightTab: 'detail', mode: {}, drafts: {}, pendingAtt: {}, tlFilter: 'all',
   inboxOrigin: 'all', inboxSel: null, reportRange: '7', reportStore: '', reportOrigin: '',
-  settingsTab: 'sla', kbSel: null, kbQ: '', custQ: '', drawer: false
+  settingsTab: 'sla', kbSel: null, kbQ: '', custQ: '', drawer: false,
+  leftTab: 'conv', auditCat: '', auditQ: '', fileFilter: 'all', tplTab: 'macro', polDraft: null, polTest: '', actor: null
 };
 
 /* =========================================================== utils */
@@ -69,8 +69,8 @@ const ic = n => `<svg class="ic" viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
 const wAt = (ts, h) => { const x = new Date(ts); x.setHours(h, 0, 0, 0); return x.getTime(); };
 const nextStart = ts => { const x = new Date(ts); x.setDate(x.getDate() + 1); x.setHours(S.sla.start, 0, 0, 0); return x.getTime(); };
 const prevEnd = ts => { const x = new Date(ts); x.setDate(x.getDate() - 1); x.setHours(S.sla.end, 0, 0, 0); return x.getTime(); };
-function addBiz(ts, mins) {
-  if (!S.sla.biz) return ts + mins * 60000;
+function addBiz(ts, mins, biz = S.sla.biz) {
+  if (!biz) return ts + mins * 60000;
   let t = ts, rem = mins * 60000;
   for (let i = 0; i < 500; i++) {
     const s = wAt(t, S.sla.start), e = wAt(t, S.sla.end);
@@ -93,9 +93,9 @@ function subBiz(ts, mins) {
   }
   return t;
 }
-function bizBetween(a, b) {
+function bizBetween(a, b, biz = S.sla.biz) {
   if (b <= a) return 0;
-  if (!S.sla.biz) return (b - a) / 60000;
+  if (!biz) return (b - a) / 60000;
   let t = a, total = 0;
   for (let i = 0; i < 500; i++) {
     const s = wAt(t, S.sla.start), e = wAt(t, S.sla.end);
@@ -107,34 +107,45 @@ function bizBetween(a, b) {
   }
   return total / 60000;
 }
-const inWorkHours = ts => { if (!S.sla.biz) return true; const h = new Date(ts).getHours(); return h >= S.sla.start && h < S.sla.end; };
+const inWorkHours = (ts, biz = S.sla.biz) => { if (!biz) return true; const h = new Date(ts).getHours(); return h >= S.sla.start && h < S.sla.end; };
 
 /* ============================================================ SLA */
-const slaMinutes = c => (S.sla.levels[c.level] || 240) + (c.slaExtend || 0);
+// resolution SLA: first matching SLA policy (Cấu hình › SLA), fallback = SLA mặc định theo Level
+const slaBiz = pol => pol ? (pol.calendar === 'biz' && S.sla.biz) : S.sla.biz;
+const slaMinutes = c => { const p = policyFor(c, 'resolution'); return (p ? p.target : (S.sla.levels[c.level] || 240)) + (c.slaExtend || 0); };
 function slaInfo(c) {
+  const pol = policyFor(c, 'resolution'); const biz = slaBiz(pol);
   const total = slaMinutes(c);
   const end = c.times.solved || (c.status === 'Merged' ? c.times.closed : null);
-  const elapsed = bizBetween(c.createdAt, end || now());
+  const elapsed = bizBetween(c.createdAt, end || now(), biz);
   const pct = elapsed / total;
-  const due = addBiz(c.createdAt, total);
-  if (end) return { pct, due, elapsed, total, state: 'done', label: pct <= 1 ? 'Đạt SLA' : 'Trễ SLA', met: pct <= 1 };
+  const due = addBiz(c.createdAt, total, biz);
+  if (end) return { pct, due, elapsed, total, pol, state: 'done', label: pct <= 1 ? 'Đạt SLA' : 'Trễ SLA', met: pct <= 1 };
   let state = 'ok';
   if (pct >= 1) state = 'br'; else if (pct >= .75) state = 'r3'; else if (pct >= .5) state = 'r2'; else if (pct >= .25) state = 'r1';
   const remain = total - elapsed;
-  return { pct, due, elapsed, total, state, remain, label: remain >= 0 ? 'còn ' + fmtDur(remain) : 'trễ ' + fmtDur(-remain), paused: !inWorkHours(now()) };
+  return { pct, due, elapsed, total, pol, state, remain, label: remain >= 0 ? 'còn ' + fmtDur(remain) : 'trễ ' + fmtDur(-remain), paused: !inWorkHours(now(), biz) };
+}
+// first-response SLA (only when a first_response policy matches)
+function frInfo(c) {
+  const pol = policyFor(c, 'first_response'); if (!pol) return null;
+  const biz = slaBiz(pol);
+  const end = c.firstResponseAt; const elapsed = bizBetween(c.createdAt, end || now(), biz);
+  return { pol, total: pol.target, elapsed, due: addBiz(c.createdAt, pol.target, biz), done: !!end, met: elapsed <= pol.target };
 }
 function slaCell(c) {
   if (c.status === 'Merged') return '<span class="muted small">—</span>';
   const i = slaInfo(c);
   const w = Math.min(100, Math.round(i.pct * 100));
   const lvl = `L${c.level} · ${fmtDur(i.total)}`;
-  return `<div class="sla ${i.state}${i.paused ? ' paused' : ''}" data-sla="${c.id}" title="Hạn: ${fmtT(i.due)}${i.paused ? ' · ngoài giờ làm việc: tạm dừng' : ''}"><div class="t"><span>${i.label}</span><span class="muted" style="font-weight:600">${lvl}</span></div><div class="bar"><i style="width:${w}%"></i></div></div>`;
+  return `<div class="sla ${i.state}${i.paused ? ' paused' : ''}" data-sla="${c.id}" title="${i.pol ? 'Policy: ' + esc(i.pol.name) + ' · ' : 'SLA mặc định theo Level · '}Hạn: ${fmtT(i.due)}${i.paused ? ' · ngoài giờ làm việc: tạm dừng' : ''}"><div class="t"><span>${i.label}</span><span class="muted" style="font-weight:600">${lvl}</span></div><div class="bar"><i style="width:${w}%"></i></div></div>`;
 }
 
 /* ===================================================== state / seed */
 function blankState() {
   return {
-    version: 1, timeOffset: 0, me: 'u1', seq: 1005001,
+    version: 2, timeOffset: 0, me: 'u1', seq: 1005001,
+    slaPolicies: JSON.parse(JSON.stringify(D.SLA_POLICIES)), fields: JSON.parse(JSON.stringify(D.CUSTOM_FIELDS)), fieldCfg: JSON.parse(JSON.stringify(D.FIELD_CFG)),
     sla: { biz: true, start: 8, end: 21, levels: { 1: 60, 2: 240, 3: 1440 }, reminders: [25, 50, 75, 100], dupHours: 24, assignMode: 'least' },
     users: JSON.parse(JSON.stringify(D.USERS)), stores: D.STORES, customers: JSON.parse(JSON.stringify(D.CUSTOMERS)),
     orders: D.ORDERS, templates: JSON.parse(JSON.stringify(D.TEMPLATES)), kb: JSON.parse(JSON.stringify(D.KB)),
@@ -168,7 +179,7 @@ function buildSeed() {
         sys(c, `Nhận diện khách hàng: ${cu.name} · ${cu.phone} (IDM)`, t + 1000);
         sys(c, `Auto phân loại → ${c.type.filter(Boolean).join(' › ')} · Level ${c.level} · ${c.group}`, t + 2000);
         if (ag) sys(c, `Auto phân công cho ${ag.name}`, t + 3000);
-        if (!['Hotline', 'Google Review', 'Outbound'].includes(sd.origin)) c.messages.push({ id: uid('m'), dir: 'out', auto: true, text: fillTpl(S.templates[0].body, c), at: t + 4000, author: 'Hệ thống (auto-reply)' });
+        if (!['Hotline', 'Google Review', 'Outbound'].includes(sd.origin)) autoReply(c, 'created_in', t + 4000);
       }
       if (dir === 'out' && !c.firstResponseAt) c.firstResponseAt = t;
     });
@@ -221,7 +232,7 @@ function buildSeed() {
     c.status = sd.status;
     c.updatedAt = Math.max(...c.messages.map(m => m.at), created);
     // already-passed SLA reminders are treated as sent
-    if (isOpen(c)) { const p = slaInfo(c).pct * 100; c.reminders = S.sla.reminders.filter(r => p >= r); }
+    if (isOpen(c)) resetReminders(c);
     S.cases.push(c);
   });
   S.cases.forEach(c => { if (isOpen(c)) c.dup = findDuplicates(c).map(x => x.id); });
@@ -236,10 +247,13 @@ function buildSeed() {
   save();
 }
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.version === 1) return; } } catch (e) { /* ignore */ }
-  buildSeed();
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S.version === 2) return; } } catch (e) { /* ignore */ }
+  buildSeed();   // v1 data (trước bản cập nhật) → tạo lại dữ liệu demo
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn(e); } }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { console.warn(e); if (!save.warned) { save.warned = true; toast('Bộ nhớ trình duyệt gần đầy: file lớn chỉ xem được trong phiên này. Reset dữ liệu demo để giải phóng.', 'err'); } }
+}
 
 /* ===================================================== case helpers */
 function newCaseObj(o) {
@@ -250,16 +264,26 @@ function newCaseObj(o) {
     subject: o.subject || '', description: o.description || '', createdAt: o.createdAt || now(), updatedAt: o.createdAt || now(),
     times: { opened: null, onHold: null, pending: null, solved: null, closed: null },
     messages: [], log: [], attachments: [], orderNo: o.orderNo || '', item: o.item || { name: '', barcode: '', code: '' },
-    storeTask: null, escalation: null, closure: null, csat: null, csatSentAt: null, appeal: null, reminders: [], dup: [], slaExtend: 0, firstResponseAt: null, call: null
+    storeTask: null, escalation: null, closure: null, csat: null, csatSentAt: null, appeal: null, reminders: [], dup: [], slaExtend: 0, firstResponseAt: null, call: null, custom: {}
   };
 }
-function sys(c, text, at) { c.messages.push({ id: uid('m'), dir: 'sys', text, at: at || now() }); c.updatedAt = at || now(); }
+// Audit event (hiển thị ở tab "Audit history", tách khỏi hội thoại). Actor = người đang thao tác, hoặc "Hệ thống" cho tự động hoá.
+function sys(c, text, at, by) {
+  const auto = /^(Auto|📧|⏰|Không có agent|Không khớp|Xorcom|Nhận diện|Không tìm thấy|Case tự động)/.test(text);
+  c.messages.push({ id: uid('m'), dir: 'sys', text, at: at || now(), by: by || (auto ? 'Hệ thống' : (UI.actor || 'Hệ thống')) });
+  c.updatedAt = at || now();
+}
 function log(c, action, detail, by, at) { c.log.push({ at: at || now(), by: by || me().name, action, detail: detail || '' }); }
-function fillTpl(body, c) {
-  const cu = cust(c.customerId) || { name: 'Quý khách' };
-  const due = slaInfo(c).due;
-  return body.replace(/{{ten_khach}}/g, cu.name).replace(/{{ma_case}}/g, c.id).replace(/{{cua_hang}}/g, store(c.store).name)
-    .replace(/{{han_xu_ly}}/g, fmtT(due)).replace(/{{phuong_an}}/g, c.storeTask && c.storeTask.proposal ? c.storeTask.proposal : '[phương án xử lý]');
+function fillTpl(body, c, extra = {}) {
+  const cu = (c && cust(c.customerId)) || extra.cu || { name: 'Quý khách', phone: '', email: '' };
+  const due = c && c.id ? slaInfo(c).due : null;
+  const a = c && user(c.assignee);
+  const map = {
+    ten_khach: cu.name, sdt: cu.phone || '', email: cu.email || '', ma_case: c && c.id ? c.id : '[mã case]', cua_hang: c && c.store ? store(c.store).name : '[cửa hàng]',
+    han_xu_ly: due ? fmtT(due) : '[hạn xử lý]', phuong_an: c && c.storeTask && c.storeTask.proposal ? c.storeTask.proposal : '[phương án xử lý]',
+    nguoi_xu_ly: a ? a.name : 'Agent', agent: me().name, ngay: fmtT(now()).slice(0, 5), trang_thai: c && c.status ? c.status : '', muc_sla: extra.pct ? extra.pct + '%' : '[mức SLA]'
+  };
+  return String(body || '').replace(/{{(\w+)}}/g, (m, k) => k in map ? map[k] : m);
 }
 function pushNotif(text, caseId, to, silent) {
   const n = { id: uid('n'), at: now(), text, caseId, to, read: [] };
@@ -301,7 +325,11 @@ function detectBrandStore(text, origin, oa, fallback) {
 }
 
 /* Inbound pipeline: identify → (append | create) → classify → dedupe → assign → auto-ack → notify */
-function inbound({ custId, newCust, origin, oa, text, att, storeId, silent }) {
+function inbound(o) {
+  const prev = UI.actor; UI.actor = 'Hệ thống';   // pipeline tự động: audit ghi "Hệ thống"
+  try { return inboundRun(o); } finally { UI.actor = prev; }
+}
+function inboundRun({ custId, newCust, origin, oa, text, att, storeId, silent }) {
   let cu = custId ? cust(custId) : null;
   if (!cu) {
     const n = newCust || {};
@@ -332,10 +360,7 @@ function inbound({ custId, newCust, origin, oa, text, att, storeId, silent }) {
   const a = autoAssign();
   c.assignee = a;
   sys(c, a ? `Auto phân công cho ${user(a).name} (${S.sla.assignMode === 'rr' ? 'round-robin' : 'ít case nhất'})` : 'Không có agent online → vào hàng đợi chưa phân công');
-  if (!['Hotline', 'Google Review'].includes(origin)) {
-    const tpl = inWorkHours(now()) ? S.templates[0] : S.templates[1];
-    c.messages.push({ id: uid('m'), dir: 'out', auto: true, text: fillTpl(tpl.body, c), at: now() + 1000, author: 'Hệ thống (auto-reply)' });
-  }
+  if (!['Hotline', 'Google Review'].includes(origin)) autoReply(c, inWorkHours(now()) ? 'created_in' : 'created_off', now() + 1000);
   log(c, 'Tạo case', `Origin ${origin}, auto-classify: ${cls.rule ? cls.rule.name : 'không khớp'}`, 'Hệ thống');
   S.cases.push(c);
   pushNotif(`📥 Case mới #${c.id} (${origin}) giao cho ${a ? user(a).name : 'hàng đợi'}`, c.id, [a || 'manager'], silent);
@@ -352,6 +377,7 @@ function setStatus(c, st, opts = {}) {
     if (c.type[1] === 'Product quality' && !(c.item && c.item.code)) { toast('Khiếu nại chất lượng sản phẩm: Item code là bắt buộc trước khi Solved (SOP Step 3).', 'err'); return false; }
     if (c.storeTask && c.storeTask.status !== 'Responded') { toast('Cửa hàng chưa gửi kết quả xác minh – chưa thể Solved.', 'err'); return false; }
     if (c.escalation && !c.escalation.confirmed) { toast('Case L3 chưa có response team xác nhận – chưa thể Solved.', 'err'); return false; }
+    const miss = missingRequired(c); if (miss.length) { toast('Chưa nhập trường bắt buộc: ' + miss.join(', ') + ' (Cấu hình › Trường thông tin)', 'err'); return false; }
   }
   c.status = st;
   const key = { 'Open': 'opened', 'On Hold': 'onHold', 'Pending': 'pending', 'Solved': 'solved' }[st];
@@ -361,10 +387,9 @@ function setStatus(c, st, opts = {}) {
   sys(c, `Trạng thái: ${old} → ${st} (${me().name})`);
   if (st === 'Solved') {
     const via = (D.ORIGINS[c.origin] || {}).replyVia || 'Email';
-    if (c.origin === 'Hotline') sys(c, 'Đã gửi SMS khảo sát CSAT (khách liên hệ qua hotline)');
-    else { c.messages.push({ id: uid('m'), dir: 'out', auto: true, text: fillTpl(S.templates[7].body, c), at: now() + 500, author: 'Hệ thống (auto-survey)' }); }
+    if (c.origin === 'Hotline') sys(c, 'Auto gửi SMS khảo sát CSAT (khách liên hệ qua hotline)');
+    else autoReply(c, 'solved', now() + 500);
     c.csatSentAt = now();
-    if (['Email', 'GO! App'].includes(c.origin)) sys(c, '📧 Auto email: thông báo case đã được giải quyết (rule "Email khi Solved")');
     sys(c, `Auto gửi khảo sát CSAT qua ${via}`);
   }
   c.updatedAt = now();
@@ -598,7 +623,7 @@ function pgCases(r) {
   const list = filteredCases(), vis = visibleCases();
   const sel = [...UI.selected].filter(id => list.find(c => c.id === id));
   return `<div class="page-h"><h1>Case</h1><span class="sub">${list.length} case</span><div class="right">
-    ${isCS() ? `<button class="btn" data-act="merge" ${sel.length < 2 ? 'disabled' : ''}>${ic('merge')}Gộp case (${sel.length})</button>` : ''}
+    ${isCS() ? `<button class="btn" data-act="reassign-bulk" ${sel.length < 1 ? 'disabled' : ''}>${ic('users')}Phân công lại (${sel.length})</button><button class="btn" data-act="merge" ${sel.length < 2 ? 'disabled' : ''}>${ic('merge')}Gộp case (${sel.length})</button>` : ''}
     <button class="btn" data-act="export">${ic('download')}Xuất Excel</button>${isCS() ? `<button class="btn primary" data-act="new-case">${ic('plus')}Tạo case</button>` : ''}</div></div>
   <div class="card">
     <div class="views">${VIEWS.map(v => `<a href="javascript:void 0" data-act="view" data-v="${v[0]}" class="${UI.caseView === v[0] ? 'active' : ''}">${v[1]}<span class="c">${vis.filter(v[2]).length}</span></a>`).join('')}</div>
@@ -622,146 +647,7 @@ function pgCase(r) {
   if (!canSee(c)) return `<div class="card empty">Bạn không có quyền xem case này (phân quyền theo vai trò / cửa hàng).</div>`;
   return `<div class="page-h"><a class="btn ghost" href="#/cases">${ic('back')}Danh sách case</a></div>${caseDetail(c, false)}`;
 }
-function caseDetail(c, compact) {
-  if (c.unread && isCS()) { c.unread = false; save(); }
-  const cu = cust(c.customerId) || {}; const a = user(c.assignee); const i = slaInfo(c); const R = role();
-  const canAct = isCS();
-  const O = D.ORIGINS[c.origin] || {};
-  // banners
-  let banners = '';
-  if (c.call && c.call.active) banners += `<div class="banner ok"><span class="ring" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--green)"></span><b>Đang trong cuộc gọi</b> với ${esc(cu.phone)} · bắt đầu ${fmtHM(c.call.start)}<span class="sp"></span><button class="btn sm green" data-act="end-call" data-id="${c.id}">${ic('phone')}Kết thúc cuộc gọi</button></div>`;
-  if (c.dup && c.dup.length && isOpen(c)) banners += `<div class="banner warn">${ic('alert')}<b>Cảnh báo trùng:</b> khách đang có case mở ${c.dup.map(d => `<a href="#/case/${d}">#${d}</a>`).join(', ')}.<span class="sp"></span>${canAct ? `<button class="btn sm" data-act="merge-dup" data-id="${c.id}">${ic('merge')}Gộp vào case này</button>` : ''}</div>`;
-  if (c.level === 3 && !c.escalation && isActive(c)) banners += `<div class="banner danger">${ic('alert')}<b>Dấu hiệu Level 3</b> (an toàn / pháp lý / truyền thông). SOP: escalate ngay, không chờ đủ thông tin.<span class="sp"></span>${canAct ? `<button class="btn sm primary" data-act="escalate" data-id="${c.id}">Escalate L3 ngay</button>` : ''}</div>`;
-  if (c.escalation) { const e = c.escalation, m = D.ESC_MATRIX[e.type]; banners += `<div class="banner purple">${ic('shield')}<div><b>Escalation L3 – ${esc(m.label)}</b> · Lead: <b>${esc(e.lead)}</b> · Support: ${esc(e.support)}<br>${e.confirmed ? `✅ Response team đã xác nhận (${(e.team || []).join(', ')})${e.next ? ' · Next: ' + esc(e.next) : ''}${e.plan ? `<br>📋 Kế hoạch xử lý (Store Manager, ${fmtT(e.plan.at)}): ${esc(e.plan.text)}` : ''}` : '⏳ Chờ Head of Brand & Comm xác nhận response team'}</div><span class="sp"></span>${!e.confirmed && ['head', 'admin'].includes(R) ? `<button class="btn sm purple" data-act="confirm-team" data-id="${c.id}">Xác nhận response team</button>` : ''}${e.confirmed && ['storemgr', 'admin'].includes(R) && !e.plan ? `<button class="btn sm purple" data-act="l3-plan" data-id="${c.id}">Cập nhật kế hoạch (≤24h)</button>` : ''}</div>`; }
-  if (c.storeTask) { const t = c.storeTask; const lab = { Sent: '📨 Đã gửi – chờ cửa hàng xác nhận', Acknowledged: `🔍 Cửa hàng đang xác minh · hẹn phản hồi trước ${fmtHM(t.nextUpdate)}`, Responded: '✅ Cửa hàng đã gửi kết quả xác minh' }[t.status];
-    const isStore = ['store', 'storemgr', 'admin'].includes(R);
-    banners += `<div class="banner ${t.status === 'Responded' ? 'ok' : 'info'}">${ic('store')}<div><b>Task cửa hàng – ${esc(store(t.store).name)}</b> · ${lab}${t.ext ? `<br>⏱ Đề xuất gia hạn +${fmtDur(t.ext.mins)}: ${esc(t.ext.reason)} — ${t.ext.status === 'Approved' ? 'đã duyệt' : 'chờ CS-CX Manager duyệt'}` : ''}</div><span class="sp"></span>
-      ${isStore && t.status === 'Sent' ? `<button class="btn sm primary" data-act="store-ack" data-id="${c.id}">Xác nhận & hẹn phản hồi</button>` : ''}
-      ${isStore && t.status !== 'Responded' ? `<button class="btn sm primary" data-act="store-resp" data-id="${c.id}">Gửi kết quả xác minh</button><button class="btn sm" data-act="store-ext" data-id="${c.id}">Báo trễ / gia hạn</button>` : ''}
-      ${t.ext && t.ext.status === 'Requested' && ['manager', 'admin'].includes(R) ? `<button class="btn sm purple" data-act="ext-approve" data-id="${c.id}">Duyệt gia hạn</button>` : ''}</div>`; }
-  if (c.closure && c.closure.status === 'Pending') banners += `<div class="banner purple">${ic('check')}<b>Chờ duyệt đóng</b> bởi ${c.closure.approverRole === 'president' ? 'Food Retail President (L3)' : 'CS-CX Manager'} · gửi lúc ${fmtT(c.closure.requestedAt)}<span class="sp"></span>${canApprove(c) ? `<button class="btn sm green" data-act="approve" data-id="${c.id}">Duyệt đóng</button><button class="btn sm" data-act="reject" data-id="${c.id}">Từ chối</button>` : ''}</div>`;
-  if (c.appeal) banners += `<div class="banner danger">${ic('users')}<div><b>Khách không đồng ý phương án (Appeal)</b>: ${esc(c.appeal.reason)}<br>Review bởi Head of BrandCom + Store Manager trước ${fmtT(c.appeal.due)}${c.appeal.result ? `<br>Kết quả review: ${esc(c.appeal.result)}` : ''}</div><span class="sp"></span>${!c.appeal.result && ['head', 'storemgr', 'admin'].includes(R) ? `<button class="btn sm" data-act="appeal-result" data-id="${c.id}">Gửi kết quả review</button>` : ''}</div>`;
-  if (c.status === 'Merged') banners += `<div class="banner info">Case đã được gộp vào <a href="#/case/${c.mergedInto}">#${c.mergedInto}</a></div>`;
-
-  // actions
-  const acts = [];
-  if (canAct && isActive(c)) {
-    acts.push(`<select class="inp" data-chg="status" data-id="${c.id}" title="Đổi trạng thái">${['New', 'Open', 'Pending', 'On Hold', 'Solved'].map(s => `<option ${c.status === s ? 'selected' : ''}>${s}</option>`).join('')}${c.status === 'Solved' ? '' : ''}</select>`);
-    acts.push(`<select class="inp" data-chg="assign" data-id="${c.id}" title="Phân công">${['<option value="">— Chưa phân công —</option>', ...S.users.filter(u => u.role === 'agent' || u.role === 'manager').map(u => `<option value="${u.id}" ${c.assignee === u.id ? 'selected' : ''}>${esc(u.name)}${u.online ? '' : ' (offline)'}</option>`)].join('')}</select>`);
-    if (!c.storeTask && c.level < 3) acts.push(`<button class="btn sm" data-act="to-store" data-id="${c.id}">${ic('store')}Chuyển cửa hàng (L2)</button>`);
-    if (!c.escalation) acts.push(`<button class="btn sm" data-act="escalate" data-id="${c.id}" style="color:var(--red)">${ic('alert')}Escalate L3</button>`);
-    if (c.status === 'Solved' && !(c.closure && c.closure.status === 'Pending')) { acts.push(`<button class="btn sm green" data-act="req-close" data-id="${c.id}">${ic('check')}Yêu cầu đóng case</button>`); if (!c.appeal) acts.push(`<button class="btn sm" data-act="appeal" data-id="${c.id}">Khách không đồng ý</button>`); }
-    if (c.origin === 'Hotline' || cu.phone) acts.push(`<button class="btn sm" data-act="call-out" data-id="${c.id}" title="Gọi ra qua 35 số FPT">${ic('phone')}Gọi khách</button>`);
-    acts.push(`<button class="btn sm" data-act="the1" data-id="${c.id}" title="Chuyển case sang The1 (Salesforce)">↗ The1</button>`);
-    if (c.level > 1 || c.status !== 'Solved') acts.push(`<button class="btn sm ghost" data-act="spam" data-id="${c.id}">Spam</button>`);
-  }
-  const head = `<div class="case-head"><div class="row wrap"><span class="num" style="font-weight:800;font-size:15px">#${c.id}</span>${chanTag(c.origin)}${stBadge(c.status)}${lvBadge(c.level)}${gpBadge(c.group)}<span class="sp"></span>${slaCell(c)}</div>
-    <div class="title">${esc(c.subject)}</div>
-    <div class="meta small muted"><span>${esc(cu.name)} · ${esc(cu.phone)}</span>·<span>${esc(store(c.store).name)} (${esc(c.bu)})</span>·<span>${typeStr(c)}</span>·<span>Tạo ${fmtT(c.createdAt)}</span>·<span class="row" style="gap:4px">${avatar(a, 18)}${a ? esc(a.name) : 'Chưa phân công'}</span>${compact ? `<a href="#/case/${c.id}" style="margin-left:auto">Mở trang case →</a>` : ''}</div></div>`;
-  // timeline
-  const f = UI.tlFilter;
-  const msgs = c.messages.filter(m => f === 'all' || (f === 'cust' && ['in', 'out'].includes(m.dir)) || (f === 'internal' && ['note', 'store'].includes(m.dir)) || (f === 'sys' && m.dir === 'sys')).sort((x, y) => x.at - y.at);
-  const tl = msgs.map(m => {
-    if (m.dir === 'sys') return `<div class="sys"><span>${esc(m.text)} · ${fmtHM(m.at)}</span></div>`;
-    const cls = { in: 'in', out: 'out', note: 'note', store: 'note store' }[m.dir];
-    const who = m.dir === 'in' ? `${esc(m.author)} · qua ${esc(c.origin)}` : m.dir === 'out' ? `${esc(m.author)}${m.auto ? '' : ' · gửi qua ' + esc(O.replyVia || c.origin)}` : m.dir === 'note' ? `🔒 Ghi chú nội bộ · ${esc(m.author)}` : `🏬 ${esc(m.author)} (nội bộ)`;
-    return `<div class="msg ${cls}"><div><div class="who">${who} · ${fmtT(m.at)}</div><div class="bubble">${esc(m.text)}${(m.att || []).map(x => `<div class="att">${ic('clip')}${esc(x)}</div>`).join('')}</div></div></div>`;
-  }).join('');
-  const mode = UI.mode[c.id] || (isCS() ? 'reply' : 'note');
-  const kbHits = S.kb.filter(k => k.tags.some(t => (c.subject + ' ' + c.type.join(' ') + ' ' + c.description).toLowerCase().includes(t.toLowerCase()))).slice(0, 3);
-  const pend = UI.pendingAtt[c.id] || [];
-  const composer = isActive(c) ? `<div class="composer ${mode === 'note' ? 'note' : ''}">
-    <div class="modes">${isCS() ? `<a class="${mode === 'reply' ? 'active' : ''}" data-act="mode" data-id="${c.id}" data-m="reply">Trả lời khách · ${esc(O.replyVia || c.origin)}</a>` : ''}<a class="${mode === 'note' ? 'active note' : ''}" data-act="mode" data-id="${c.id}" data-m="note">🔒 Ghi chú nội bộ / tag</a>
-      <span class="sp"></span><span class="muted small">Lọc:</span>${[['all', 'Tất cả'], ['cust', 'Khách hàng'], ['internal', 'Nội bộ'], ['sys', 'Hệ thống']].map(x => `<a class="${f === x[0] ? 'active' : ''}" data-act="tl" data-f="${x[0]}">${x[1]}</a>`).join('')}</div>
-    ${kbHits.length && mode === 'reply' ? `<div class="kb-suggest"><span class="muted small">Gợi ý KB:</span>${kbHits.map(k => `<a data-act="kb-view" data-id="${k.id}" data-case="${c.id}">📘 ${esc(k.title)}</a>`).join('')}</div>` : ''}
-    <textarea id="draft-${c.id}" data-draft="${c.id}" placeholder="${mode === 'note' ? 'Ghi chú nội bộ (khách không thấy). Dùng nút Tag để thông báo cửa hàng / đồng nghiệp…' : 'Nhập nội dung trả lời khách…  (chèn template ở nút bên dưới)'}">${esc(UI.drafts[c.id] || '')}</textarea>
-    ${pend.length ? `<div>${pend.map(x => `<span class="att">${ic('clip')}${esc(x)}</span> `).join('')}</div>` : ''}
-    <div class="bar">
-      ${mode === 'reply' ? `<select class="inp" data-chg="tpl" data-id="${c.id}"><option value="">📄 Chèn template…</option>${S.templates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>` : `<select class="inp" data-chg="tag" data-id="${c.id}"><option value="">@ Tag người / cửa hàng…</option>${S.users.filter(u => u.id !== S.me).map(u => `<option value="${u.id}">@${esc(u.name)} – ${D.ROLE_LABEL[u.role]}${u.store ? ' ' + esc(store(u.store).name) : ''}</option>`).join('')}</select>`}
-      <label class="btn sm" title="Đính kèm file">${ic('clip')}Đính kèm<input type="file" data-file="${c.id}" style="display:none" multiple></label>
-      <span class="sp"></span>
-      ${isCS() ? `<button class="btn sm ghost" data-act="sim-reply" data-id="${c.id}" title="Giả lập khách nhắn lại">↩ Giả lập khách trả lời</button>` : ''}
-      ${c.status === 'Solved' && !c.csat && isCS() ? `<button class="btn sm ghost" data-act="sim-csat" data-id="${c.id}">⭐ Giả lập khách chấm CSAT</button>` : ''}
-      <button class="btn ${mode === 'note' ? 'dark' : 'primary'}" data-act="send" data-id="${c.id}">${ic('send')}${mode === 'note' ? 'Lưu ghi chú' : 'Gửi'}</button>
-    </div></div>` : `<div class="composer muted small">Case đã ${c.status === 'Merged' ? 'gộp' : 'đóng'} – chỉ xem.</div>`;
-
-  const left = `<div class="card">${head}${banners ? `<div style="padding-bottom:10px">${banners}</div>` : ''}${acts.length ? `<div class="actions">${acts.join('')}</div>` : ''}<div class="timeline">${tl || '<div class="empty">Chưa có nội dung</div>'}</div>${composer}</div>`;
-  return `<div class="case-wrap">${left}${caseSide(c, compact)}</div>`;
-}
-function caseSide(c, compact) {
-  const cu = cust(c.customerId) || {}; const t = UI.rightTab;
-  const editable = isCS() && isActive(c);
-  const opts = (obj, val) => `<option value="">—</option>` + Object.keys(obj || {}).map(k => `<option ${k === val ? 'selected' : ''}>${esc(k)}</option>`).join('');
-  const T = S.types; const t1 = c.type[0], t2 = c.type[1], t3 = c.type[2];
-  const l2 = T[t1] || {}, l3 = (l2[t2]) || {}, l4 = Array.isArray(l3[t3]) ? l3[t3] : [];
-  let body = '';
-  if (t === 'detail') {
-    const pq = c.type[1] === 'Product quality';
-    body = `<div class="sec"><h4>Thông tin case</h4><form id="case-form" data-id="${c.id}">
-      <div class="field"><label>Tiêu đề</label><input name="subject" value="${esc(c.subject)}" ${editable ? '' : 'disabled'}></div>
-      <div class="f2"><div class="field"><label>Cửa hàng</label><select name="store" ${editable ? '' : 'disabled'}>${S.stores.map(s => `<option value="${s.id}" ${s.id === c.store ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-      <div class="field"><label>BU</label><input value="${esc(store(c.store).bu)}" disabled></div></div>
-      <div class="f2"><div class="field"><label>Case Origin</label><input value="${esc(c.origin)}" disabled></div>
-      <div class="field"><label>Channel</label><select name="channel" ${editable ? '' : 'disabled'}>${['Online', 'Offline', 'Others'].map(x => `<option ${x === c.channel ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
-      <div class="f2"><div class="field"><label>Type Level 1</label><select name="t1" data-chg="type" data-lv="1" ${editable ? '' : 'disabled'}>${opts(T, t1)}</select></div>
-      <div class="field"><label>Type Level 2</label><select name="t2" data-chg="type" data-lv="2" ${editable ? '' : 'disabled'}>${opts(l2, t2)}</select></div>
-      <div class="field"><label>Type Level 3</label><select name="t3" data-chg="type" data-lv="3" ${editable ? '' : 'disabled'}>${opts(l3, t3)}</select></div>
-      <div class="field"><label>Type Level 4</label><select name="t4" ${editable ? '' : 'disabled'}><option value="">—</option>${l4.map(k => `<option ${k === c.type[3] ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div></div>
-      <div class="f2"><div class="field"><label>Level (SOP)</label><select name="level" ${editable ? '' : 'disabled'}>${[1, 2, 3].map(l => `<option value="${l}" ${l === c.level ? 'selected' : ''}>Level ${l}</option>`).join('')}</select></div>
-      <div class="field"><label>Group case</label><select name="group" ${editable ? '' : 'disabled'}>${['Normal', 'Priority', 'Risk'].map(g => `<option ${g === c.group ? 'selected' : ''}>${g}</option>`).join('')}</select></div></div>
-      <div class="field"><label>Mã đơn hàng (OMS)</label><input name="orderNo" value="${esc(c.orderNo)}" placeholder="OMS-…" ${editable ? '' : 'disabled'}></div>
-      <div id="pq-box" style="${pq ? '' : 'display:none'}"><div class="banner warn" style="margin:0 0 8px">Khiếu nại chất lượng: Item code <b>bắt buộc</b> (SOP Step 3)</div>
-        <div class="field"><label>Tên sản phẩm</label><input name="iname" value="${esc(c.item.name)}" ${editable ? '' : 'disabled'}></div>
-        <div class="f2"><div class="field"><label>Barcode</label><input name="ibarcode" value="${esc(c.item.barcode)}" ${editable ? '' : 'disabled'}></div>
-        <div class="field"><label>Item code <span class="req">*</span></label><input name="icode" value="${esc(c.item.code)}" ${editable ? '' : 'disabled'} style="${pq && !c.item.code ? 'border-color:var(--red)' : ''}"></div></div></div>
-      <div class="field"><label>Mô tả</label><textarea name="description" rows="3" ${editable ? '' : 'disabled'}>${esc(c.description)}</textarea></div>
-      ${editable ? `<button type="button" class="btn primary" data-act="save-case" data-id="${c.id}">Lưu thay đổi</button>` : ''}
-    </form></div>
-    <div class="sec"><h4>Mốc thời gian (theo file theo dõi)</h4><div class="kv"><span class="k">Time Opened</span><span>${fmtT(c.times.opened || c.createdAt)}</span><span class="k">Time On Hold</span><span>${fmtT(c.times.onHold)}</span><span class="k">Time Pending</span><span>${fmtT(c.times.pending)}</span><span class="k">Time Solved</span><span>${fmtT(c.times.solved)}</span><span class="k">Time Closed</span><span>${fmtT(c.times.closed)}</span><span class="k">First response</span><span>${c.firstResponseAt ? fmtDur((c.firstResponseAt - c.createdAt) / 60000) : '—'}</span><span class="k">Hạn SLA</span><span>${fmtT(slaInfo(c).due)}</span></div></div>
-    <div class="sec"><h4>CSAT</h4>${c.csat ? `<div style="font-size:20px;color:#f59e0b">${'★'.repeat(c.csat.score)}${'☆'.repeat(5 - c.csat.score)} <b style="color:var(--ink);font-size:14px">${c.csat.score}/5</b></div><div class="muted small">${esc(c.csat.via)} · ${fmtT(c.csat.at)}${c.csat.comment ? ' · "' + esc(c.csat.comment) + '"' : ''}</div>` : c.csatSentAt ? `<span class="muted">Đã gửi khảo sát ${fmtT(c.csatSentAt)} – chờ khách đánh giá</span>` : '<span class="muted">Chưa gửi (tự động gửi khi Solved)</span>'}</div>
-    <div class="sec"><h4>Tài liệu đính kèm (${c.attachments.length})</h4>${c.attachments.map(x => `<div class="att" style="display:flex">${ic('clip')}${esc(x.name)}<span class="sp"></span><span class="muted">${esc(x.by)} · ${fmtT(x.at)}</span></div>`).join('') || '<span class="muted small">Chưa có</span>'}</div>
-    ${c.closure && c.closure.status === 'Approved' ? `<div class="sec"><h4>Phê duyệt đóng</h4><div class="kv"><span class="k">Người duyệt</span><span>${esc((user(c.closure.approvedBy) || {}).name || '')} (${c.closure.approverRole === 'president' ? 'Food Retail President' : 'CS-CX Manager'})</span><span class="k">Thời gian</span><span>${fmtT(c.closure.at)}</span><span class="k">Bằng chứng</span><span>${esc(c.closure.evidence || '')}</span></div></div>` : ''}`;
-  } else if (t === 'customer') {
-    const orders = S.orders.filter(o => o.cust === cu.id);
-    const others = S.cases.filter(x => x.customerId === cu.id && x.id !== c.id).sort((a, b) => b.createdAt - a.createdAt);
-    const cs = S.cases.filter(x => x.customerId === cu.id && x.csat);
-    body = `<div class="sec"><h4>Hồ sơ khách hàng <span class="badge st-Open">IDM</span></h4><div class="row" style="margin-bottom:8px">${avatar({ name: cu.name, color: '#334155' }, 40)}<div><b style="font-size:14px">${esc(cu.name)}</b><div class="muted small">${esc(cu.segment)} · The1: ${esc(cu.the1)}</div></div></div>
-      <div class="kv"><span class="k">Điện thoại</span><span>${esc(cu.phone)}</span><span class="k">Email</span><span>${esc(cu.email || '—')}</span><span class="k">Khu vực</span><span>${esc(cu.city)}</span><span class="k">Tổng số case</span><span>${others.length + 1}</span><span class="k">CSAT TB</span><span>${cs.length ? (cs.reduce((s, x) => s + x.csat.score, 0) / cs.length).toFixed(1) : '—'}</span></div>
-      <a href="#/customer/${cu.id}" class="small">Mở Customer 360 →</a></div>
-    <div class="sec"><h4>Đơn hàng (OMS)</h4>${orders.map(o => `<div class="order"><div class="h"><span>${o.no}</span><span>${fmtMoney(o.total)}</span></div><div class="muted small">${esc(o.status)} · ${esc(store(o.store).name)} · ${esc(o.delivery)} · ${esc(o.timeslot)}</div><div class="small">${esc(o.items)}</div>${c.orderNo !== o.no && isCS() && isActive(c) ? `<button class="btn sm" style="margin-top:6px" data-act="link-order" data-id="${c.id}" data-o="${o.no}">${ic('link')}Gắn vào case</button>` : c.orderNo === o.no ? '<span class="badge st-Solved" style="margin-top:6px">Đã gắn vào case</span>' : ''}</div>`).join('') || '<span class="muted small">Không có đơn hàng</span>'}</div>
-    <div class="sec"><h4>Lịch sử case khác</h4>${others.map(x => `<div class="log-item"><span class="t">${fmtT(x.createdAt)}</span><span><a href="#/case/${x.id}">#${x.id}</a> ${chanTag(x.origin)} ${stBadge(x.status)}<br>${esc(x.subject)}</span></div>`).join('') || '<span class="muted small">Không có</span>'}</div>`;
-  } else {
-    body = `<div class="sec"><h4>Activity log (không sửa / xoá)</h4>${c.log.slice().reverse().map(l => `<div class="log-item"><span class="t">${fmtT(l.at)}</span><span><b>${esc(l.action)}</b> · ${esc(l.by)}<br><span class="muted">${esc(l.detail)}</span></span></div>`).join('')}</div>`;
-  }
-  return `<div class="card side"><div class="pill-tabs">${[['detail', 'Chi tiết'], ['customer', 'Khách hàng 360'], ['log', 'Lịch sử']].map(x => `<a class="${t === x[0] ? 'active' : ''}" data-act="rtab" data-t="${x[0]}">${x[1]}</a>`).join('')}</div>${body}</div>`;
-}
-
-/* ---------------------------------------------------- other pages */
-function pgCustomers() {
-  const q = UI.custQ.toLowerCase();
-  const list = S.customers.filter(c => !q || (c.name + ' ' + c.phone + ' ' + c.phone.replace(/\s/g, '') + ' ' + c.email).toLowerCase().includes(q));
-  return `<div class="page-h"><h1>Khách hàng 360</h1><span class="sub">Đồng bộ IDM · đơn hàng OMS · lịch sử đa kênh</span></div>
-  <div class="card"><div class="filters"><input placeholder="Tìm tên, SĐT, email…" value="${esc(UI.custQ)}" data-inp="custQ"></div>
-  <table class="tbl"><thead><tr><th>Khách hàng</th><th>SĐT</th><th>Phân khúc</th><th>The1</th><th>Khu vực</th><th>Case đang mở</th><th>Tổng case</th><th>CSAT TB</th></tr></thead><tbody>
-  ${list.map(c => { const cs = S.cases.filter(x => x.customerId === c.id), sc = cs.filter(x => x.csat); return `<tr class="click" data-go="#/customer/${c.id}"><td><div class="row">${avatar({ name: c.name, color: '#475569' }, 28)}<b>${esc(c.name)}</b>${c.isNew ? ' <span class="badge st-New">Mới</span>' : ''}</div></td><td>${esc(c.phone)}</td><td>${c.segment === 'B2B' ? '<span class="badge gp-Risk">B2B</span>' : '<span class="badge gp-Normal">B2C</span>'}</td><td>${esc(c.the1)}</td><td>${esc(c.city)}</td><td>${cs.filter(isOpen).length}</td><td>${cs.length}</td><td>${sc.length ? (sc.reduce((s, x) => s + x.csat.score, 0) / sc.length).toFixed(1) : '—'}</td></tr>`; }).join('')}
-  </tbody></table></div>`;
-}
-function pgCustomer(r) {
-  const cu = cust(r.id); if (!cu) return '<div class="card empty">Không tìm thấy khách hàng</div>';
-  const cs = S.cases.filter(x => x.customerId === cu.id).sort((a, b) => b.createdAt - a.createdAt);
-  const orders = S.orders.filter(o => o.cust === cu.id);
-  const contacts = cs.flatMap(c => c.messages.filter(m => m.dir === 'in').map(m => ({ c, m }))).sort((a, b) => b.m.at - a.m.at);
-  const sc = cs.filter(x => x.csat);
-  return `<div class="page-h"><a class="btn ghost" href="#/customers">${ic('back')}Khách hàng</a></div>
-  <div class="grid" style="grid-template-columns:340px 1fr">
-    <div><div class="card"><div class="card-b"><div class="row">${avatar({ name: cu.name, color: '#334155' }, 52)}<div><div style="font-size:17px;font-weight:800">${esc(cu.name)}</div><div class="muted">${esc(cu.segment)} · The1 ${esc(cu.the1)}</div></div></div><div class="hr"></div>
-      <div class="kv"><span class="k">Điện thoại</span><span>${esc(cu.phone)}</span><span class="k">Email</span><span>${esc(cu.email || '—')}</span><span class="k">Khu vực</span><span>${esc(cu.city)}</span><span class="k">Nguồn dữ liệu</span><span>IDM / E.E${cu.isNew ? ' (tạo mới từ CRM)' : ''}</span><span class="k">Kênh đã liên hệ</span><span>${[...new Set(cs.map(c => c.origin))].map(chanTag).join(' ')}</span><span class="k">CSAT TB</span><span>${sc.length ? (sc.reduce((s, x) => s + x.csat.score, 0) / sc.length).toFixed(1) + ' / 5' : '—'}</span></div>
-      ${isCS() ? `<div class="hr"></div><button class="btn primary" data-act="new-case" data-cust="${cu.id}">${ic('plus')}Tạo case cho khách</button>` : ''}</div></div>
-      <div class="card" style="margin-top:14px"><div class="card-h">Đơn hàng (OMS)</div><div class="card-b">${orders.map(o => `<div class="order"><div class="h"><span>${o.no}</span><span>${fmtMoney(o.total)}</span></div><div class="muted small">${esc(o.status)} · ${esc(store(o.store).name)}</div><div class="muted small">${esc(o.delivery)} · ${esc(o.timeslot)} · ${o.daysAgo === 0 ? 'hôm nay' : o.daysAgo + ' ngày trước'}</div><div class="small">${esc(o.items)}</div></div>`).join('') || '<span class="muted">Không có đơn</span>'}</div></div></div>
-    <div><div class="card"><div class="card-h">Case của khách (${cs.length})</div>${caseTable(cs)}</div>
-      <div class="card" style="margin-top:14px"><div class="card-h">Lịch sử liên hệ đa kênh</div><div class="card-b">${contacts.slice(0, 12).map(x => `<div class="log-item"><span class="t">${fmtT(x.m.at)}</span><span>${chanTag(x.c.origin)} <a href="#/case/${x.c.id}">#${x.c.id}</a><br>${esc(x.m.text.slice(0, 160))}</span></div>`).join('')}</div></div></div>
-  </div>`;
-}
+/* caseDetail, caseSide, pgCustomers, pgCustomer → features.js */
 function approvalsFor() {
   const r = role();
   return S.cases.filter(c => c.closure && c.closure.status === 'Pending' && (r === 'admin' || (r === 'manager' && c.closure.approverRole === 'manager') || (r === 'president' && c.closure.approverRole === 'president')));
@@ -823,24 +709,15 @@ function pgKB() {
     <div class="card">${sel ? `<div class="card-h">${esc(sel.title)}<span class="right">${canEdit ? `<button class="btn sm" data-act="kb-edit" data-id="${sel.id}">Sửa</button>` : ''}</span></div><div class="card-b"><div class="muted small" style="margin-bottom:10px">${esc(sel.cat)} · ${sel.tags.map(t => '#' + esc(t)).join(' ')}</div><div class="kb-body">${esc(sel.body)}</div></div>` : '<div class="empty">Chưa có bài viết</div>'}</div>
   </div>`;
 }
-function pgTemplates() {
-  const canEdit = ['manager', 'admin'].includes(role());
-  return `<div class="page-h"><h1>Template / Macro</h1><span class="sub">Mẫu trả lời & auto-reply · biến: {{ten_khach}} {{ma_case}} {{cua_hang}} {{han_xu_ly}} {{phuong_an}}</span><div class="right">${canEdit ? `<button class="btn primary" data-act="tpl-edit">${ic('plus')}Template mới</button>` : ''}</div></div>
-  <div class="card"><table class="tbl"><thead><tr><th>Tên</th><th>Nhóm</th><th>Kênh</th><th>Nội dung</th><th></th></tr></thead><tbody>
-  ${S.templates.map(t => `<tr><td><b>${esc(t.name)}</b></td><td><span class="badge gp-Normal">${esc(t.cat)}</span></td><td>${esc(t.channel)}</td><td class="small" style="max-width:560px;white-space:pre-wrap">${esc(t.body)}</td><td style="white-space:nowrap">${canEdit ? `<button class="btn sm" data-act="tpl-edit" data-id="${t.id}">Sửa</button> <button class="btn sm ghost" data-act="tpl-del" data-id="${t.id}">Xoá</button>` : ''}</td></tr>`).join('')}
-  </tbody></table></div>`;
-}
+/* pgTemplates → features.js (Macro / Auto-reply / Email template) */
 function pgSettings() {
   const t = UI.settingsTab;
-  const tabs = [['sla', 'SLA'], ['rules', 'Auto phân loại'], ['assign', 'Phân công'], ['types', 'Type Level 1–4'], ['users', 'User & phân quyền'], ['integrations', 'Tích hợp']];
+  const tabs = [['sla', 'SLA rule'], ['fields', 'Trường thông tin'], ['rules', 'Auto phân loại'], ['assign', 'Phân công'], ['types', 'Type Level 1–4'], ['users', 'User & phân quyền'], ['integrations', 'Tích hợp']];
   let body = '';
   if (t === 'sla') {
-    body = `<div class="card-b"><div class="banner info" style="margin:0 0 14px">Cấu hình no-code (Excel #31). Mặc định theo SOP: L1 1 giờ · L2 4 giờ · L3 24 giờ (kế hoạch xử lý). Nhắc nhở theo slide: 25% Remind · 50% Remind 2 · 75% Remind 3 · 100% URGENT.</div>
-      <div class="grid g3">${[1, 2, 3].map(l => `<div class="field"><label>SLA Level ${l} (phút)</label><input class="inp" type="number" min="5" data-sla-level="${l}" value="${S.sla.levels[l]}"></div>`).join('')}</div>
-      <div class="row" style="margin:6px 0 14px"><button class="toggle ${S.sla.biz ? 'on' : ''}" data-act="toggle-biz"></button><b>Tính SLA theo giờ làm việc</b><span class="muted">(${S.sla.start}:00–${S.sla.end}:00, tạm dừng ngoài giờ)</span></div>
-      <div class="grid g3"><div class="field"><label>Giờ bắt đầu</label><input class="inp" type="number" min="0" max="23" data-sla-k="start" value="${S.sla.start}"></div><div class="field"><label>Giờ kết thúc</label><input class="inp" type="number" min="1" max="24" data-sla-k="end" value="${S.sla.end}"></div><div class="field"><label>Cửa sổ cảnh báo trùng (giờ)</label><input class="inp" type="number" min="1" data-sla-k="dupHours" value="${S.sla.dupHours}"></div></div>
-      <h4>Mốc nhắc nhở & người nhận email</h4><table class="tbl"><thead><tr><th>Mốc</th><th>Nhãn</th><th>Người nhận</th></tr></thead><tbody><tr><td>25%</td><td>Remind</td><td>Người xử lý</td></tr><tr><td>50%</td><td>Remind 2</td><td>Người xử lý + CS-CX Manager</td></tr><tr><td>75%</td><td>Remind 3</td><td>+ Store Manager (nếu đã chuyển cửa hàng)</td></tr><tr><td>100%</td><td>URGENT</td><td>+ Head of Brand & Comm (nếu L3)</td></tr></tbody></table>
-      <div style="margin-top:14px"><button class="btn primary" data-act="save-sla">Lưu cấu hình SLA</button></div></div>`;
+    body = slaSettings();
+  } else if (t === 'fields') {
+    body = fieldSettings();
   } else if (t === 'rules') {
     body = `<div class="card-b"><div class="banner info" style="margin:0 0 12px">Rule chạy từ trên xuống, rule đầu tiên khớp sẽ được áp dụng (phase 1: phân loại theo text – Excel #24).</div>
       <div class="row" style="margin-bottom:12px"><input class="inp" id="rule-test" style="flex:1" placeholder="Thử rule: nhập nội dung tin nhắn khách…" value="Mua hộp sữa về thấy đã hết hạn sử dụng"><button class="btn" data-act="rule-test">Chạy thử</button></div><div id="rule-result"></div>
@@ -855,7 +732,7 @@ function pgSettings() {
     const T = S.types;
     body = `<div class="card-b tree"><div class="banner info" style="margin:0 0 12px">Cây phân loại 4 cấp, cấu hình được (Excel #11). Bấm "+" để thêm nhánh con.</div><ul style="padding-left:0">${Object.keys(T).map(a => `<li class="n1">${esc(a)} <button class="btn sm ghost" data-act="type-add" data-p="${esc(a)}">+</button><ul>${Object.keys(T[a]).map(b => `<li>${esc(b)} <button class="btn sm ghost" data-act="type-add" data-p="${esc(a)}|${esc(b)}">+</button><ul>${Object.keys(T[a][b]).map(c3 => `<li class="muted">${esc(c3)}${T[a][b][c3].length ? ' → ' + T[a][b][c3].map(esc).join(', ') : ''} <button class="btn sm ghost" data-act="type-add" data-p="${esc(a)}|${esc(b)}|${esc(c3)}">+</button></li>`).join('')}</ul></li>`).join('')}</ul></li>`).join('')}</ul></div>`;
   } else if (t === 'users') {
-    const perms = [['Xem & xử lý case', 'agent manager admin'], ['Trả lời khách qua kênh', 'agent manager admin'], ['Xác minh case cửa hàng', 'store storemgr admin'], ['Escalate L3', 'agent manager admin'], ['Xác nhận response team', 'head admin'], ['Duyệt đóng L1/L2', 'manager admin'], ['Duyệt đóng L3', 'president admin'], ['Duyệt gia hạn SLA', 'manager admin'], ['Báo cáo / xuất Excel', 'agent manager admin head president'], ['Sửa KB / Template', 'manager admin'], ['Cấu hình hệ thống', 'admin']];
+    const perms = [['Xem & xử lý case', 'agent manager admin'], ['Trả lời khách qua kênh', 'agent manager admin'], ['Xác minh case cửa hàng', 'store storemgr admin'], ['Escalate L3', 'agent manager admin'], ['Xác nhận response team', 'head admin'], ['Duyệt đóng L1/L2', 'manager admin'], ['Duyệt đóng L3', 'president admin'], ['Duyệt gia hạn SLA', 'manager admin'], ['Báo cáo / xuất Excel', 'agent manager admin head president'], ['Tạo / sửa / xoá Macro', 'agent manager admin'], ['Sửa Auto-reply / Email template', 'manager admin'], ['Sửa KB', 'manager admin'], ['Cấu hình SLA rule / trường thông tin', 'admin'], ['Cấu hình hệ thống', 'admin']];
     const roles = Object.keys(D.ROLE_LABEL);
     body = `<div class="card-b"><h4 style="margin-top:0">Người dùng (dự kiến: 30 CS SSC gồm 1 admin + 63+ tài khoản cửa hàng)</h4><table class="tbl"><thead><tr><th>Người dùng</th><th>Vai trò</th><th>Cửa hàng</th><th>Trạng thái</th></tr></thead><tbody>${S.users.map(u => `<tr><td><div class="row">${avatar(u, 24)}${esc(u.name)}</div></td><td>${D.ROLE_LABEL[u.role]}</td><td>${u.store ? esc(store(u.store).name) : '—'}</td><td>${u.online ? '<span class="badge st-Solved">Active</span>' : '<span class="badge st-Closed">Offline</span>'}</td></tr>`).join('')}</tbody></table>
       <h4>Ma trận phân quyền</h4><table class="tbl perm"><thead><tr><th>Quyền</th>${roles.map(r => `<th>${D.ROLE_LABEL[r]}</th>`).join('')}</tr></thead><tbody>${perms.map(p => `<tr><td>${p[0]}</td>${roles.map(r => `<td>${p[1].split(' ').includes(r) ? '✅' : '·'}</td>`).join('')}</tr>`).join('')}</tbody></table>
@@ -933,14 +810,7 @@ function callPop(who, sc) {
 }
 
 /* ============================================================ exports */
-function exportCSV(list, name) {
-  const head = ['Case Number', 'Customer', 'Phone', 'Store', 'BU', 'Case Origin', 'Channel', 'Type Level 1', 'Type Level 2', 'Type Level 3', 'Type Level 4', 'Level', 'Description', 'Time Opened', 'Time On Hold', 'Time Pending', 'Time Solved', 'Time Closed', 'Status', 'Assignee', 'Group Case', 'SLA', 'CSAT', 'Order No'];
-  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const rows = list.map(c => { const cu = cust(c.customerId) || {}; const i = slaInfo(c); return [c.id, cu.name, cu.phone, store(c.store).name, c.bu, c.origin, c.channel, ...c.type, 'Level ' + c.level, c.description, fmtT(c.createdAt), fmtT(c.times.onHold), fmtT(c.times.pending), fmtT(c.times.solved), fmtT(c.times.closed), c.status, (user(c.assignee) || {}).name || '', c.group, i.state === 'done' ? (i.met ? 'Done' : 'Breached') : (i.state === 'br' ? 'Breached' : 'Running ' + Math.round(i.pct * 100) + '%'), c.csat ? c.csat.score : '', c.orderNo]; });
-  const csv = '﻿' + [head, ...rows].map(r => r.map(q).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
-  toast(`Đã xuất ${list.length} case ra ${name}`, 'ok');
-}
+/* exportCSV → features.js (thêm cột trường tuỳ chỉnh) */
 
 /* ============================================================ actions */
 const A = {
@@ -970,7 +840,7 @@ const A = {
     c.csat = { score, via: 'IVR Xorcom', at: now() + 30000 };
     sys(c, `Xorcom gửi recording + điểm CSAT IVR: ${score}/5`); log(c, 'Kết thúc cuộc gọi', `${dur}s, CSAT IVR ${score}`); save(); render();
   },
-  'call-out': el => { const c = getCase(el.dataset.id); const cu = cust(c.customerId); c.call = { active: true, start: now() }; sys(c, `↗ Gọi ra ${cu.phone} từ đầu số FPT (outbound) – cuộc gọi tự liên kết vào case`); log(c, 'Gọi ra', cu.phone); save(); render(); },
+  'call-out': el => { const c = getCase(el.dataset.id); openCall(c.customerId, c.id); },
   tf: el => { const m = Number(el.dataset.m); if (m === 0) S.timeOffset = 0; else S.timeOffset += m * 60000; save(); closeModal(); tick(true); render(); toast(m ? `⏩ Đã tua thêm ${fmtDur(m)} – SLA engine chạy lại` : 'Đã về giờ thực', 'ok'); },
   view: el => { UI.caseView = el.dataset.v; UI.selected.clear(); render(); },
   'clear-f': () => { Object.assign(UI, { fStatus: '', fOrigin: '', fLevel: '', fStore: '', fAgent: '', caseQ: '' }); render(); },
@@ -985,10 +855,11 @@ const A = {
     if (!txt && !att.length) { toast('Nhập nội dung trước khi gửi', 'err'); return; }
     const u = me(); const isStoreUser = ['store', 'storemgr'].includes(u.role);
     const dir = mode === 'reply' ? 'out' : (isStoreUser ? 'store' : 'note');
-    c.messages.push({ id: uid('m'), dir, text: txt, at: now(), author: u.name + (isStoreUser ? ' · ' + store(u.store).name : ''), att });
-    att.forEach(x => c.attachments.push({ name: x, at: now(), by: u.name }));
-    if (mode === 'reply') { if (!c.firstResponseAt) c.firstResponseAt = now(); if (c.status === 'New') { c.status = 'Open'; c.times.opened = now(); } log(c, 'Trả lời khách', 'qua ' + c.origin); toast(`Đã gửi qua ${(D.ORIGINS[c.origin] || {}).replyVia}`, 'ok'); }
-    else { log(c, 'Ghi chú nội bộ', txt.slice(0, 60)); const tagged = S.users.filter(x => txt.includes('@' + x.name)); tagged.forEach(x => pushNotif(`🔔 ${u.name} nhắc đến bạn trong case #${c.id}`, c.id, [x.id], true)); if (tagged.length) toast(`Đã thông báo: ${tagged.map(x => x.name).join(', ')}`, 'ok'); if (isStoreUser) pushNotif(`🏬 ${store(u.store).name} cập nhật case #${c.id}`, c.id, [c.assignee || 'manager'], true); }
+    const ids = att.map(a => addAttachment(c, a, { by: u.name, source: mode === 'reply' ? 'agent' : (isStoreUser ? 'store' : 'internal'), silent: true }));
+    c.messages.push({ id: uid('m'), dir, text: txt, at: now(), author: u.name + (isStoreUser ? ' · ' + store(u.store).name : ''), att: ids });
+    const fileNote = att.length ? ` · kèm ${att.length} file (${att.map(a => a.name).join(', ')})` : '';
+    if (mode === 'reply') { if (!c.firstResponseAt) c.firstResponseAt = now(); if (c.status === 'New') { c.status = 'Open'; c.times.opened = now(); } log(c, 'Trả lời khách', 'qua ' + c.origin); sys(c, `Trả lời khách qua ${(D.ORIGINS[c.origin] || {}).replyVia || c.origin}${fileNote}`); toast(`Đã gửi qua ${(D.ORIGINS[c.origin] || {}).replyVia}`, 'ok'); }
+    else { log(c, 'Ghi chú nội bộ', txt.slice(0, 60)); sys(c, `${isStoreUser ? 'Cửa hàng cập nhật' : 'Thêm ghi chú nội bộ'}${fileNote}`); const tagged = S.users.filter(x => txt.includes('@' + x.name)); tagged.forEach(x => pushNotif(`🔔 ${u.name} nhắc đến bạn trong case #${c.id}`, c.id, [x.id], true)); if (tagged.length) toast(`Đã thông báo: ${tagged.map(x => x.name).join(', ')}`, 'ok'); if (isStoreUser) pushNotif(`🏬 ${store(u.store).name} cập nhật case #${c.id}`, c.id, [c.assignee || 'manager'], true); }
     UI.drafts[c.id] = ''; UI.pendingAtt[c.id] = []; c.updatedAt = now(); save(); render();
   },
   'sim-reply': el => { const c = getCase(el.dataset.id); const cu = cust(c.customerId); const text = c.status === 'Solved' ? 'Mình vẫn chưa nhận được tiền hoàn, shop kiểm tra lại giúp mình.' : 'Dạ vâng, mình đồng ý với phương án shop đưa ra. Cảm ơn shop!'; inbound({ custId: cu.id, origin: c.origin, text }); if (c.origin === 'Hotline') { c.messages.push({ id: uid('m'), dir: 'in', text, at: now(), author: cu.name, att: [] }); c.updatedAt = now(); save(); } render(); },
@@ -998,12 +869,23 @@ const A = {
     const c = getCase(el.dataset.id); const f = $('#case-form'); const g = n => f.elements[n] ? f.elements[n].value.trim() : '';
     const type = [g('t1'), g('t2'), g('t3'), g('t4')];
     if (type[1] === 'Product quality' && !g('icode')) { toast('Item code là bắt buộc với khiếu nại chất lượng sản phẩm (SOP Step 3)', 'err'); return; }
-    const before = JSON.stringify([c.subject, c.store, c.channel, c.type, c.level, c.group, c.orderNo]);
+    // built-in fields: keep current value when hidden in Field config
+    const has = n => !!f.elements[n];
+    const reqMiss = Object.entries(S.fieldCfg).filter(([k, v]) => v.visible && v.required && has(k) && !g(k)).map(([k, v]) => v.label);
+    const custom = readCustomFields(f, c);
+    const cfMiss = S.fields.filter(x => x.active && x.required && x.type !== 'checkbox' && (custom[x.key] === '' || custom[x.key] == null)).map(x => x.label);
+    if (reqMiss.length) { toast('Trường bắt buộc: ' + reqMiss.join(', '), 'err'); return; }
+    const before = JSON.stringify([c.subject, c.store, c.channel, c.type, c.level, c.group, c.orderNo, c.description, c.custom]);
     const lvOld = c.level;
-    Object.assign(c, { subject: g('subject'), store: g('store'), bu: store(g('store')).bu, channel: g('channel'), type, level: Number(g('level')), group: g('group'), orderNo: g('orderNo'), description: g('description') });
+    Object.assign(c, { type, level: Number(g('level')) });
+    if (has('subject')) c.subject = g('subject');
+    if (has('store')) { c.store = g('store'); c.bu = store(c.store).bu; }
+    ['channel', 'group', 'orderNo', 'description'].forEach(k => { if (has(k)) c[k] = g(k); });
+    c.custom = custom;
     c.item = { name: g('iname') || c.item.name, barcode: g('ibarcode') || c.item.barcode, code: g('icode') || c.item.code };
-    if (before !== JSON.stringify([c.subject, c.store, c.channel, c.type, c.level, c.group, c.orderNo])) log(c, 'Cập nhật thông tin', `Type: ${type.filter(Boolean).join(' › ')}; Level ${c.level}; ${c.group}`);
-    if (c.level !== lvOld) { sys(c, `Phân loại lại: Level ${lvOld} → Level ${c.level} · SLA mới ${fmtDur(slaMinutes(c))}`); c.reminders = S.sla.reminders.filter(r => slaInfo(c).pct * 100 >= r); if (c.level === 3 && !c.escalation) toast('Level 3: hãy bấm "Escalate L3" để thông báo Head of Brand & Comm', 'warn'); }
+    if (before !== JSON.stringify([c.subject, c.store, c.channel, c.type, c.level, c.group, c.orderNo, c.description, c.custom])) { log(c, 'Cập nhật thông tin', `Type: ${type.filter(Boolean).join(' › ')}; Level ${c.level}; ${c.group}`); sys(c, `Cập nhật thông tin case · Type: ${type.filter(Boolean).join(' › ') || '—'} · Level ${c.level} · ${c.group}`); }
+    if (cfMiss.length) toast('Lưu ý: còn trống trường bắt buộc ' + cfMiss.join(', ') + ' – cần nhập trước khi Solved', 'warn');
+    if (c.level !== lvOld) { sys(c, `Phân loại lại: Level ${lvOld} → Level ${c.level} · SLA mới ${fmtDur(slaMinutes(c))}`); resetReminders(c); if (c.level === 3 && !c.escalation) toast('Level 3: hãy bấm "Escalate L3" để thông báo Head of Brand & Comm', 'warn'); }
     save(); toast('Đã lưu case #' + c.id, 'ok'); render();
   },
   'link-order': el => { const c = getCase(el.dataset.id); c.orderNo = el.dataset.o; log(c, 'Gắn đơn hàng', c.orderNo); sys(c, `Gắn đơn hàng ${c.orderNo} (OMS)`); save(); render(); },
@@ -1027,7 +909,7 @@ const A = {
     modal('Xác nhận task & hẹn thời điểm phản hồi', `<div class="field"><label>Sẽ phản hồi kết quả trong</label><select name="nx"><option value="30">30 phút</option><option value="60" selected>1 giờ</option><option value="120">2 giờ</option></select></div>`, 'Xác nhận', () => {
       const m = Number(mval('nx')); Object.assign(c.storeTask, { status: 'Acknowledged', ackAt: now(), nextUpdate: now() + m * 60000 });
       c.messages.push({ id: uid('m'), dir: 'store', text: `Đã nhận task. Sẽ phản hồi trước ${fmtHM(c.storeTask.nextUpdate)}.`, at: now(), author: me().name + ' · ' + store(c.storeTask.store).name, att: [] });
-      log(c, 'Cửa hàng xác nhận', 'hẹn ' + fmtHM(c.storeTask.nextUpdate)); pushNotif(`🏬 ${store(c.storeTask.store).name} đã nhận case #${c.id}`, c.id, [c.assignee || 'manager'], true); save();
+      log(c, 'Cửa hàng xác nhận', 'hẹn ' + fmtHM(c.storeTask.nextUpdate)); sys(c, `Cửa hàng ${store(c.storeTask.store).name} xác nhận task · hẹn phản hồi trước ${fmtHM(c.storeTask.nextUpdate)}`); pushNotif(`🏬 ${store(c.storeTask.store).name} đã nhận case #${c.id}`, c.id, [c.assignee || 'manager'], true); save();
     });
   },
   'store-resp': el => {
@@ -1035,10 +917,10 @@ const A = {
     modal('Gửi kết quả xác minh cho SSC CS', `<div class="field"><label>Nguyên nhân <span class="req">*</span></label><textarea name="cause" rows="2"></textarea></div><div class="field"><label>Hành động khắc phục</label><textarea name="action" rows="2"></textarea></div><div class="field"><label>Phương án đề xuất cho khách <span class="req">*</span></label><textarea name="prop" rows="2"></textarea></div><div class="field"><label>Bằng chứng</label><input name="ev" placeholder="Tên file (VD: anh-ke-hang.jpg)"></div>`, 'Gửi kết quả', () => {
       if (!mval('cause') || !mval('prop')) { toast('Cần nhập nguyên nhân và phương án', 'err'); return false; }
       Object.assign(c.storeTask, { status: 'Responded', respondedAt: now(), cause: mval('cause'), action: mval('action'), proposal: mval('prop') });
-      const ev = mval('ev'); if (ev) c.attachments.push({ name: ev, at: now(), by: me().name });
+      const ev = mval('ev'); if (ev) addAttachment(c, { name: ev }, { by: me().name, source: 'store', silent: true });
       c.messages.push({ id: uid('m'), dir: 'store', text: `KẾT QUẢ XÁC MINH\n• Nguyên nhân: ${mval('cause')}\n• Hành động khắc phục: ${mval('action') || '—'}\n• Đề xuất: ${mval('prop')}`, at: now(), author: me().name + ' · ' + store(c.storeTask.store).name, att: ev ? [ev] : [] });
       if (c.status === 'Pending') { c.status = 'Open'; }
-      log(c, 'Cửa hàng gửi kết quả', mval('prop')); pushNotif(`✅ ${store(c.storeTask.store).name} đã gửi kết quả xác minh case #${c.id}`, c.id, [c.assignee || 'manager'], true); save(); toast('Đã gửi kết quả cho SSC CS', 'ok');
+      log(c, 'Cửa hàng gửi kết quả', mval('prop')); sys(c, `Cửa hàng ${store(c.storeTask.store).name} gửi kết quả xác minh${ev ? ' · bằng chứng: ' + ev : ''}`); pushNotif(`✅ ${store(c.storeTask.store).name} đã gửi kết quả xác minh case #${c.id}`, c.id, [c.assignee || 'manager'], true); save(); toast('Đã gửi kết quả cho SSC CS', 'ok');
     });
   },
   'store-ext': el => {
@@ -1046,10 +928,10 @@ const A = {
     modal('Báo trễ & đề xuất gia hạn (SOP §7)', `<div class="banner warn" style="margin:0 0 10px">Thời gian gia hạn không được vượt quá thời lượng SLA chuẩn của level (${fmtDur(max)}). Case vẫn phải mở.</div><div class="field"><label>Lý do / vướng mắc</label><textarea name="r" rows="2">Đang chờ trích xuất camera từ bộ phận An ninh</textarea></div><div class="field"><label>Gia hạn thêm (phút, tối đa ${max})</label><input name="m" type="number" value="${Math.min(120, max)}" max="${max}"></div>`, 'Gửi đề xuất', () => {
       const m = Math.min(max, Number(mval('m')) || 60); c.storeTask.ext = { mins: m, reason: mval('r'), status: 'Requested', at: now() };
       c.messages.push({ id: uid('m'), dir: 'store', text: `⏱ Báo trễ: ${mval('r')}. Đề xuất gia hạn +${fmtDur(m)}.`, at: now(), author: me().name, att: [] });
-      log(c, 'Đề xuất gia hạn', `+${m}p`); pushNotif(`⏱ ${store(c.storeTask.store).name} đề xuất gia hạn case #${c.id}`, c.id, ['manager'], true); save();
+      log(c, 'Đề xuất gia hạn', `+${m}p`); sys(c, `Cửa hàng báo trễ, đề xuất gia hạn +${fmtDur(m)}: ${mval('r')}`); pushNotif(`⏱ ${store(c.storeTask.store).name} đề xuất gia hạn case #${c.id}`, c.id, ['manager'], true); save();
     });
   },
-  'ext-approve': el => { const c = getCase(el.dataset.id); const e = c.storeTask.ext; e.status = 'Approved'; c.slaExtend = (c.slaExtend || 0) + e.mins; c.slaBreachRecorded = true; c.reminders = S.sla.reminders.filter(r => slaInfo(c).pct * 100 >= r); sys(c, `CS-CX Manager duyệt gia hạn +${fmtDur(e.mins)} (commit deadline ${fmtT(slaInfo(c).due)}) – ghi nhận vi phạm SLA gốc`); log(c, 'Duyệt gia hạn', '+' + e.mins + 'p'); save(); render(); toast('Đã duyệt gia hạn', 'ok'); },
+  'ext-approve': el => { const c = getCase(el.dataset.id); const e = c.storeTask.ext; e.status = 'Approved'; c.slaExtend = (c.slaExtend || 0) + e.mins; c.slaBreachRecorded = true; resetReminders(c); sys(c, `CS-CX Manager duyệt gia hạn +${fmtDur(e.mins)} (commit deadline ${fmtT(slaInfo(c).due)}) – ghi nhận vi phạm SLA gốc`); log(c, 'Duyệt gia hạn', '+' + e.mins + 'p'); save(); render(); toast('Đã duyệt gia hạn', 'ok'); },
   escalate: el => {
     const c = getCase(el.dataset.id); const guess = (S.rules.find(r => r.level === 3 && r.kw.some(k => (c.description + c.subject).toLowerCase().includes(k))) || {}).esc || 'other';
     modal(`${ic('alert')} Escalate Level 3`, `<div class="banner danger" style="margin:0 0 10px">SOP: thông báo ngay Head of Brand & Communication. Không chờ đủ thông tin mới escalate.</div>
@@ -1058,7 +940,7 @@ const A = {
       <div class="field"><label>Thông tin ban đầu</label><textarea name="n" rows="3">${esc(c.subject)}</textarea></div>`, 'Escalate & thông báo', () => {
       const et = mval('et'); const m = D.ESC_MATRIX[et];
       c.level = 3; c.group = 'Risk'; c.escalation = { type: et, lead: m.lead, support: m.support, at: now(), by: S.me, confirmed: false, note: mval('n') };
-      c.reminders = S.sla.reminders.filter(r => slaInfo(c).pct * 100 >= r);
+      resetReminders(c);
       sys(c, `⚠ Escalate Level 3 (${m.label}) – đã gửi email + thông báo khẩn tới Head of Brand & Communication · gợi ý Lead: ${m.lead}`); log(c, 'Escalate L3', m.label);
       pushNotif(`🚨 Case L3 #${c.id} – ${m.label}: cần lập response team`, c.id, ['head', 'manager'], true); save(); toast('Đã escalate L3 và thông báo Head of Brand & Comm', 'warn');
     }, { okCls: 'primary' });
@@ -1090,22 +972,6 @@ const A = {
   spam: el => { const c = getCase(el.dataset.id); if (!confirm('Đánh dấu case #' + c.id + ' là Spam và đóng?')) return; c.type = ['Spam', 'Spam', '', '']; c.status = 'Closed'; c.times.closed = now(); c.times.solved = c.times.solved || now(); sys(c, 'Đánh dấu Spam – đóng case, không tính vào báo cáo khiếu nại'); log(c, 'Spam', ''); save(); render(); },
   the1: el => { const c = getCase(el.dataset.id); const on = S.integrations.find(i => i.id === 'the1').on; if (!on) { toast('Tích hợp The1 (Salesforce) chưa kết nối – bật trong Cấu hình › Tích hợp', 'err'); return; } c.the1Ref = 'SF-' + Math.floor(100000 + Math.random() * 899999); sys(c, `↗ Đã chuyển case sang The1 CRM (Salesforce) – mã tham chiếu ${c.the1Ref}`); log(c, 'Chuyển The1', c.the1Ref); save(); render(); },
   'merge-dup': el => { const c = getCase(el.dataset.id); UI.selected = new Set([c.id, ...c.dup.filter(id => { const x = getCase(id); return x && isOpen(x); })]); A.merge(); },
-  merge: () => {
-    const ids = [...UI.selected].filter(id => { const c = getCase(id); return c && isActive(c); });
-    if (ids.length < 2) { toast('Chọn ít nhất 2 case đang mở để gộp', 'err'); return; }
-    const cs = ids.map(getCase); const diff = new Set(cs.map(c => c.customerId)).size > 1;
-    modal(`${ic('merge')} Gộp ${ids.length} case`, `${diff ? '<div class="banner warn" style="margin:0 0 10px">⚠ Các case thuộc khách hàng khác nhau – kiểm tra kỹ trước khi gộp.</div>' : ''}<p>Chọn case chính – hội thoại, file, ghi chú và log của các case còn lại sẽ được gộp vào case chính:</p>${cs.map((c, k) => `<label class="check"><input type="radio" name="primary" value="${c.id}" ${k === 0 ? 'checked' : ''}><span><b>#${c.id}</b> ${chanTag(c.origin)} ${esc(c.subject)} <span class="muted">· ${fmtT(c.createdAt)}</span></span></label>`).join('')}`, 'Gộp case', () => {
-      const pid = Number($('#overlay input[name="primary"]:checked').value); const p = getCase(pid);
-      cs.filter(c => c.id !== pid).forEach(c => {
-        p.messages.push(...c.messages.map(m => ({ ...m, text: m.dir === 'sys' ? `[#${c.id}] ${m.text}` : m.text })));
-        p.attachments.push(...c.attachments); p.log.push(...c.log.map(l => ({ ...l, detail: `[#${c.id}] ${l.detail}` })));
-        c.status = 'Merged'; c.mergedInto = pid; c.times.closed = now(); sys(c, `Đã gộp vào case #${pid}`); log(c, 'Merge', '→ #' + pid);
-        p.dup = p.dup.filter(d => d !== c.id);
-      });
-      p.dup = []; sys(p, `Đã gộp case ${cs.filter(c => c.id !== pid).map(c => '#' + c.id).join(', ')} vào case này`); log(p, 'Merge', cs.map(c => c.id).join(', '));
-      p.updatedAt = now(); UI.selected.clear(); save(); toast(`Đã gộp vào #${pid}`, 'ok'); setTimeout(() => go('#/case/' + pid), 0);
-    });
-  },
   'new-case': el => {
     const cid = el.dataset.cust || '';
     modal(`${ic('plus')} Tạo case thủ công`, `<div class="field"><label>Khách hàng</label><select name="cu"><option value="">➕ Khách mới</option>${S.customers.map(c => `<option value="${c.id}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)} · ${esc(c.phone)}</option>`).join('')}</select></div>
@@ -1123,11 +989,8 @@ const A = {
   'kb-sel': el => { UI.kbSel = el.dataset.id; render(); },
   'kb-view': el => { const k = S.kb.find(x => x.id === el.dataset.id); const cid = el.dataset.case; modal('📘 ' + esc(k.title), `<div class="kb-body">${esc(k.body)}</div>`, 'Chèn vào trả lời', () => { UI.drafts[cid] = ((UI.drafts[cid] || '') + '\n' + k.body).trim(); }); },
   'kb-edit': el => { const k = S.kb.find(x => x.id === el.dataset.id) || { id: '', title: '', cat: 'Script', tags: [], body: '' }; modal(k.id ? 'Sửa bài viết' : 'Bài viết mới', `<div class="field"><label>Tiêu đề</label><input name="t" value="${esc(k.title)}"></div><div class="f2"><div class="field"><label>Danh mục</label><input name="c" value="${esc(k.cat)}"></div><div class="field"><label>Tags (phân cách dấu phẩy)</label><input name="g" value="${esc(k.tags.join(', '))}"></div></div><div class="field"><label>Nội dung</label><textarea name="b" rows="8">${esc(k.body)}</textarea></div>`, 'Lưu', () => { const o = { title: mval('t'), cat: mval('c'), tags: mval('g').split(',').map(s => s.trim()).filter(Boolean), body: mval('b') }; if (k.id) Object.assign(k, o); else { o.id = uid('k'); S.kb.unshift(o); UI.kbSel = o.id; } save(); toast('Đã lưu bài viết', 'ok'); }); },
-  'tpl-edit': el => { const t = S.templates.find(x => x.id === el.dataset.id) || { id: '', name: '', cat: 'Complaint', channel: 'Tất cả', body: '' }; modal(t.id ? 'Sửa template' : 'Template mới', `<div class="field"><label>Tên</label><input name="n" value="${esc(t.name)}"></div><div class="f2"><div class="field"><label>Nhóm</label><input name="c" value="${esc(t.cat)}"></div><div class="field"><label>Kênh</label><select name="ch">${['Tất cả', 'Chat', 'Email', 'SMS/ZNS'].map(x => `<option ${x === t.channel ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div><div class="field"><label>Nội dung</label><textarea name="b" rows="6">${esc(t.body)}</textarea></div><div class="muted small">Biến: {{ten_khach}} {{ma_case}} {{cua_hang}} {{han_xu_ly}} {{phuong_an}}</div>`, 'Lưu', () => { const o = { name: mval('n'), cat: mval('c'), channel: mval('ch'), body: mval('b') }; if (t.id) Object.assign(t, o); else S.templates.push({ id: uid('t'), ...o }); save(); toast('Đã lưu template', 'ok'); }); },
-  'tpl-del': el => { if (!confirm('Xoá template này?')) return; S.templates = S.templates.filter(t => t.id !== el.dataset.id); save(); render(); },
   stab: el => { UI.settingsTab = el.dataset.t; render(); },
   'toggle-biz': () => { S.sla.biz = !S.sla.biz; save(); render(); toast(S.sla.biz ? 'SLA tính theo giờ làm việc' : 'SLA tính 24/7', 'ok'); },
-  'save-sla': () => { document.querySelectorAll('[data-sla-level]').forEach(i => S.sla.levels[i.dataset.slaLevel] = Math.max(5, Number(i.value))); document.querySelectorAll('[data-sla-k]').forEach(i => S.sla[i.dataset.slaK] = Number(i.value)); save(); render(); toast('Đã lưu cấu hình SLA', 'ok'); },
   'rule-test': () => { const r = classify($('#rule-test').value); $('#rule-result').innerHTML = `<div class="banner ${r.rule ? 'ok' : 'warn'}" style="margin:0 0 12px">${r.rule ? `Khớp rule <b>${esc(r.rule.name)}</b> (từ khoá "${esc(r.hit)}") → ${r.type.filter(Boolean).join(' › ')} · Level ${r.level} · ${r.group}` : 'Không khớp rule nào → chờ phân loại thủ công'}</div>`; },
   'rule-toggle': el => { const r = S.rules.find(x => x.id === el.dataset.id); r.active = !r.active; save(); render(); },
   'rule-del': el => { S.rules = S.rules.filter(x => x.id !== el.dataset.id); save(); render(); },
@@ -1143,7 +1006,7 @@ document.addEventListener('click', e => {
   const sel = e.target.closest('[data-sel]');
   if (sel) { e.stopPropagation(); const id = Number(sel.dataset.sel); sel.checked ? UI.selected.add(id) : UI.selected.delete(id); render(); return; }
   const a = e.target.closest('[data-act]');
-  if (a && A[a.dataset.act]) { if (a.tagName === 'INPUT' && a.type === 'radio') return; e.preventDefault(); A[a.dataset.act](a, e); return; }
+  if (a && A[a.dataset.act]) { if (a.tagName === 'INPUT' && (a.type === 'radio' || a.type === 'checkbox')) return; e.preventDefault(); UI.actor = me().name; try { A[a.dataset.act](a, e); } finally { UI.actor = null; } return; }
   const g = e.target.closest('[data-go]');
   if (g && !e.target.closest('a,button,input,select,label')) go(g.dataset.go);
   if (e.target.id === 'overlay') closeModal();
@@ -1152,11 +1015,13 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.act === 'assign-mode') { S.sla.assignMode = t.value; save(); toast('Chế độ phân công: ' + (t.value === 'rr' ? 'Round-robin' : 'Ít case nhất'), 'ok'); return; }
   if (t.id === 'persona') { S.me = t.value; save(); UI.drawer = false; UI.selected.clear(); toast('Đã chuyển sang: ' + me().name + ' – ' + D.ROLE_LABEL[role()], 'ok'); go('#/dashboard'); return; }
-  if (t.dataset.file) { const id = t.dataset.file; UI.pendingAtt[id] = [...(UI.pendingAtt[id] || []), ...[...t.files].map(f => f.name)]; render(); return; }
+  if (t.dataset.file) { handleFiles(t.dataset.file, t.files, 'pending'); t.value = ''; return; }
+  if (t.dataset.upload) { handleFiles(t.dataset.upload, t.files, 'direct'); t.value = ''; return; }
   const k = t.dataset.chg; if (!k) return;
   if (['fStatus', 'fOrigin', 'fLevel', 'fStore', 'fAgent', 'reportRange', 'reportStore', 'reportOrigin'].includes(k)) { UI[k] = t.value; render(); return; }
   if (k === 'inbox-origin') { UI.inboxOrigin = t.value; UI.inboxSel = null; render(); return; }
   const c = t.dataset.id ? getCase(t.dataset.id) : null;
+  UI.actor = me().name; setTimeout(() => { UI.actor = null; }, 0);
   if (k === 'status') { if (!setStatus(c, t.value)) t.value = c.status; render(); return; }
   if (k === 'assign') { const old = user(c.assignee); c.assignee = t.value || null; log(c, 'Phân công', `${old ? old.name : '—'} → ${t.value ? user(t.value).name : '—'}`); sys(c, `Phân công: ${t.value ? user(t.value).name : 'bỏ phân công'} (bởi ${me().name})`); if (t.value && t.value !== S.me) pushNotif(`📌 ${me().name} giao case #${c.id} cho bạn`, c.id, [t.value], true); save(); render(); return; }
   if (k === 'tpl') { const tp = S.templates.find(x => x.id === t.value); if (tp) { UI.drafts[c.id] = ((UI.drafts[c.id] || '') + (UI.drafts[c.id] ? '\n' : '') + fillTpl(tp.body, c)); render(); } return; }
@@ -1184,36 +1049,3 @@ document.addEventListener('keydown', e => {
 });
 window.addEventListener('hashchange', () => { UI.drawer = false; render(); window.scrollTo(0, 0); });
 
-/* ============================================================ SLA engine tick */
-const REM = { 25: 'Remind 1', 50: 'Remind 2', 75: 'Remind 3', 100: 'URGENT' };
-function tick(force) {
-  let changed = false;
-  S.cases.forEach(c => {
-    if (!isOpen(c)) return;
-    const p = slaInfo(c).pct * 100;
-    S.sla.reminders.forEach(th => {
-      if (p >= th && !c.reminders.includes(th)) {
-        c.reminders.push(th); changed = true;
-        const to = [c.assignee ? user(c.assignee).name : 'Hàng đợi'];
-        if (th >= 50) to.push('CS-CX Manager');
-        if (th >= 75 && c.storeTask) to.push('Store Manager ' + store(c.storeTask.store).name);
-        if (th >= 100 && c.level === 3) to.push('Head of Brand & Comm');
-        sys(c, `📧 SLA ${th}% – ${REM[th]}: email nhắc gửi tới ${to.join(', ')}`);
-        const rcp = [c.assignee || 'manager']; if (th >= 50) rcp.push('manager'); if (th >= 75 && c.storeTask) rcp.push('storemgr'); if (th >= 100 && c.level === 3) rcp.push('head');
-        pushNotif(`${th >= 100 ? '⏰ URGENT' : '⏳ ' + REM[th]}: case #${c.id} đã dùng ${th}% SLA (L${c.level})`, c.id, rcp, !force && document.hidden);
-      }
-    });
-  });
-  if (changed) { save(); const a = document.activeElement; if (!a || !['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) render(); else renderShell(); }
-  else {
-    updateClock();
-    document.querySelectorAll('[data-sla]').forEach(el => { const c = getCase(el.dataset.sla); if (c) el.outerHTML = slaCell(c); });
-  }
-}
-
-/* ============================================================ boot */
-load();
-render();
-setInterval(() => tick(false), 5000);
-window.HyperCRM = { get state() { return S; }, reset: () => A.reset() };
-})();

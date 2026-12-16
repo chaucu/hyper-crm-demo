@@ -138,15 +138,62 @@ ESC_MATRIX: {
   other:  {label:'Khác', lead:'Do Head of Brand & Comm chỉ định', support:'—'}
 },
 
+/* kind: macro = trả lời nhanh (agent chèn tay) · auto = auto-reply theo trigger · email = email template (subject + body)
+   trigger: '' = thủ công; created_in / created_off / solved / closed / store_sent / sla (xem TRIGGERS trong features.js) */
 TEMPLATES: [
-  {id:'t1', name:'Xác nhận tiếp nhận', channel:'Tất cả', cat:'Auto-ack', body:'Dạ, CSKH Central Retail đã tiếp nhận yêu cầu của Quý khách {{ten_khach}} với mã #{{ma_case}}. Chúng tôi sẽ phản hồi trong thời gian sớm nhất. Cảm ơn Quý khách!'},
-  {id:'t2', name:'Ngoài giờ làm việc', channel:'Chat', cat:'Auto-ack', body:'Dạ, hiện ngoài giờ làm việc (8:00–21:00). Yêu cầu #{{ma_case}} của Quý khách đã được ghi nhận, CSKH sẽ liên hệ lại ngay khi bắt đầu ca làm việc.'},
-  {id:'t3', name:'Xin lỗi – sai giá', channel:'Tất cả', cat:'Complaint', body:'Dạ, chúng tôi thành thật xin lỗi Quý khách {{ten_khach}} về sự chênh lệch giá tại {{cua_hang}}. Bộ phận cửa hàng đang kiểm tra và sẽ hoàn lại phần chênh lệch cho Quý khách trong hôm nay.'},
-  {id:'t4', name:'Đã chuyển cửa hàng xác minh', channel:'Tất cả', cat:'Complaint', body:'Dạ, CSKH đã chuyển thông tin tới {{cua_hang}} để xác minh. Chúng tôi sẽ cập nhật kết quả cho Quý khách trước {{han_xu_ly}}.'},
-  {id:'t5', name:'Hướng dẫn xuất hóa đơn VAT', channel:'Email', cat:'Inquiries', body:'Kính gửi Quý khách {{ten_khach}},\nĐể xuất hóa đơn VAT, Quý khách vui lòng cung cấp: tên công ty, mã số thuế, địa chỉ, email nhận hóa đơn và ảnh chụp hóa đơn mua hàng. Hóa đơn điện tử sẽ được gửi trong 24 giờ làm việc.\nTrân trọng.'},
-  {id:'t6', name:'Chính sách đổi trả', channel:'Tất cả', cat:'Inquiries', body:'Dạ, Quý khách có thể đổi/trả sản phẩm trong vòng 7 ngày (hàng thực phẩm tươi sống trong 24 giờ) kèm hóa đơn mua hàng tại quầy Dịch vụ khách hàng của cửa hàng.'},
-  {id:'t7', name:'Kết quả xử lý', channel:'Tất cả', cat:'Resolution', body:'Dạ, về yêu cầu #{{ma_case}}: {{phuong_an}}. Quý khách vui lòng phản hồi nếu chưa hài lòng. Cảm ơn Quý khách đã đồng hành cùng chúng tôi!'},
-  {id:'t8', name:'Khảo sát CSAT', channel:'Tất cả', cat:'Survey', body:'Yêu cầu #{{ma_case}} đã được giải quyết. Quý khách vui lòng dành 10 giây đánh giá mức độ hài lòng (1–5 sao): https://csat.example/{{ma_case}}'}
+  {id:'t1', kind:'auto', trigger:'created_in', active:true, name:'Xác nhận tiếp nhận', channel:'Chat / Social', cat:'Auto-ack', body:'Dạ, CSKH Central Retail đã tiếp nhận yêu cầu của Quý khách {{ten_khach}} với mã #{{ma_case}}. Chúng tôi sẽ phản hồi trong thời gian sớm nhất. Cảm ơn Quý khách!'},
+  {id:'t2', kind:'auto', trigger:'created_off', active:true, name:'Ngoài giờ làm việc', channel:'Chat / Social', cat:'Auto-ack', body:'Dạ, hiện ngoài giờ làm việc (8:00–21:00). Yêu cầu #{{ma_case}} của Quý khách đã được ghi nhận, CSKH sẽ liên hệ lại ngay khi bắt đầu ca làm việc.'},
+  {id:'t3', kind:'macro', trigger:'', active:true, name:'Xin lỗi – sai giá', channel:'Tất cả', cat:'Complaint', body:'Dạ, chúng tôi thành thật xin lỗi Quý khách {{ten_khach}} về sự chênh lệch giá tại {{cua_hang}}. Bộ phận cửa hàng đang kiểm tra và sẽ hoàn lại phần chênh lệch cho Quý khách trong hôm nay.'},
+  {id:'t4', kind:'macro', trigger:'', active:true, name:'Đã chuyển cửa hàng xác minh', channel:'Tất cả', cat:'Complaint', body:'Dạ, CSKH đã chuyển thông tin tới {{cua_hang}} để xác minh. Chúng tôi sẽ cập nhật kết quả cho Quý khách trước {{han_xu_ly}}.'},
+  {id:'t5', kind:'macro', trigger:'', active:true, name:'Hướng dẫn xuất hóa đơn VAT', channel:'Email', cat:'Inquiries', body:'Kính gửi Quý khách {{ten_khach}},\nĐể xuất hóa đơn VAT, Quý khách vui lòng cung cấp: tên công ty, mã số thuế, địa chỉ, email nhận hóa đơn và ảnh chụp hóa đơn mua hàng. Hóa đơn điện tử sẽ được gửi trong 24 giờ làm việc.\nTrân trọng.'},
+  {id:'t6', kind:'macro', trigger:'', active:true, name:'Chính sách đổi trả', channel:'Tất cả', cat:'Inquiries', body:'Dạ, Quý khách có thể đổi/trả sản phẩm trong vòng 7 ngày (hàng thực phẩm tươi sống trong 24 giờ) kèm hóa đơn mua hàng tại quầy Dịch vụ khách hàng của cửa hàng.'},
+  {id:'t7', kind:'macro', trigger:'', active:true, name:'Kết quả xử lý', channel:'Tất cả', cat:'Resolution', body:'Dạ, về yêu cầu #{{ma_case}}: {{phuong_an}}. Quý khách vui lòng phản hồi nếu chưa hài lòng. Cảm ơn Quý khách đã đồng hành cùng chúng tôi!'},
+  {id:'t8', kind:'auto', trigger:'solved', active:true, name:'Khảo sát CSAT', channel:'Chat / Social', cat:'Survey', body:'Yêu cầu #{{ma_case}} đã được giải quyết. Quý khách vui lòng dành 10 giây đánh giá mức độ hài lòng (1–5 sao): https://csat.example/{{ma_case}}'},
+  {id:'e1', kind:'email', trigger:'created_in', active:true, name:'Email xác nhận tiếp nhận', channel:'Email', cat:'Auto-ack', subject:'[#{{ma_case}}] CSKH Central Retail đã tiếp nhận yêu cầu của Quý khách', body:'Kính gửi Quý khách {{ten_khach}},\n\nCSKH Central Retail đã tiếp nhận yêu cầu của Quý khách với mã #{{ma_case}}.\nChúng tôi sẽ phản hồi trước {{han_xu_ly}}.\n\nQuý khách vui lòng giữ nguyên tiêu đề email khi phản hồi để chúng tôi cập nhật vào đúng yêu cầu.\n\nTrân trọng,\nBộ phận Chăm sóc khách hàng'},
+  {id:'e2', kind:'email', trigger:'solved', active:true, name:'Email thông báo đã giải quyết + khảo sát', channel:'Email', cat:'Resolution', subject:'[#{{ma_case}}] Yêu cầu của Quý khách đã được giải quyết', body:'Kính gửi Quý khách {{ten_khach}},\n\nYêu cầu #{{ma_case}} đã được giải quyết với phương án: {{phuong_an}}.\n\nQuý khách vui lòng dành 10 giây đánh giá mức độ hài lòng: https://csat.example/{{ma_case}}\n\nTrân trọng,\nBộ phận Chăm sóc khách hàng'},
+  {id:'e3', kind:'email', trigger:'sla', active:true, name:'Email nhắc SLA (nội bộ)', channel:'Email nội bộ', cat:'SLA', subject:'[SLA {{muc_sla}}] Case #{{ma_case}} – {{ten_khach}} – hạn {{han_xu_ly}}', body:'Chào {{nguoi_xu_ly}},\n\nCase #{{ma_case}} ({{cua_hang}}) đã dùng {{muc_sla}} thời gian SLA.\nHạn xử lý: {{han_xu_ly}}.\n\nVui lòng cập nhật case trên Hyper CRM.'},
+  {id:'e4', kind:'email', trigger:'', active:true, name:'Phản hồi chính thức (sau review)', channel:'Email', cat:'Appeal', subject:'[#{{ma_case}}] Phản hồi chính thức về khiếu nại của Quý khách', body:'Kính gửi Quý khách {{ten_khach}},\n\nSau khi xem xét lại khiếu nại #{{ma_case}}, Central Retail xin gửi phản hồi chính thức như sau:\n{{phuong_an}}\n\nMọi thắc mắc Quý khách vui lòng liên hệ Hotline 1900 1880.\n\nTrân trọng,\nSenior Complaint Resolution Team'},
+  {id:'e5', kind:'email', trigger:'', active:true, name:'Email hỏi thăm / chăm sóc', channel:'Email', cat:'Chăm sóc', subject:'Central Retail hỏi thăm Quý khách {{ten_khach}}', body:'Kính gửi Quý khách {{ten_khach}},\n\nCảm ơn Quý khách đã tin tưởng mua sắm tại {{cua_hang}}. Chúng tôi muốn hỏi thăm trải nghiệm gần đây của Quý khách…\n\nTrân trọng,\nBộ phận Chăm sóc khách hàng'}
+],
+
+/* SLA policy no-code: chạy từ trên xuống, policy đầu tiên khớp điều kiện (theo từng loại SLA) được áp dụng.
+   Không khớp policy nào → dùng SLA mặc định theo Level. */
+SLA_POLICIES: [
+  {id:'p1', name:'L3 – Sự cố nghiêm trọng (kế hoạch ≤ 24h)', active:true, metric:'resolution', match:'all', calendar:'biz',
+   conds:[{field:'level', op:'eq', value:'3'}], target:1440,
+   reminders:[{pct:25, to:['assignee','head'], emails:'', tpl:'e3'}, {pct:50, to:['assignee','manager','head'], emails:'', tpl:'e3'}, {pct:75, to:['assignee','manager','head','storemgr'], emails:'', tpl:'e3'}, {pct:100, to:['assignee','manager','head','president'], emails:'legal@central.example', tpl:'e3'}],
+   breachRisk:true},
+  {id:'p2', name:'Khách B2B / VIP – Level 2 rút ngắn 2h', active:false, metric:'resolution', match:'all', calendar:'biz',
+   conds:[{field:'level', op:'eq', value:'2'}, {field:'cf:vip', op:'is', value:'true'}], target:120,
+   reminders:[{pct:50, to:['assignee','manager'], emails:'', tpl:'e3'}, {pct:100, to:['assignee','manager'], emails:'', tpl:'e3'}], breachRisk:true},
+  {id:'p3', name:'L2 – Cửa hàng xác minh 4h', active:true, metric:'resolution', match:'all', calendar:'biz',
+   conds:[{field:'level', op:'eq', value:'2'}], target:240,
+   reminders:[{pct:25, to:['assignee'], emails:'', tpl:'e3'}, {pct:50, to:['assignee','manager'], emails:'', tpl:'e3'}, {pct:75, to:['assignee','manager','storemgr'], emails:'', tpl:'e3'}, {pct:100, to:['assignee','manager','storemgr'], emails:'', tpl:'e3'}], breachRisk:false},
+  {id:'p4', name:'L1 – SSC CS xử lý trực tiếp 1h', active:true, metric:'resolution', match:'all', calendar:'biz',
+   conds:[{field:'level', op:'eq', value:'1'}], target:60,
+   reminders:[{pct:25, to:['assignee'], emails:'', tpl:'e3'}, {pct:50, to:['assignee','manager'], emails:'', tpl:'e3'}, {pct:75, to:['assignee','manager'], emails:'', tpl:'e3'}, {pct:100, to:['assignee','manager'], emails:'', tpl:'e3'}], breachRisk:false},
+  {id:'p5', name:'Chat / Social – phản hồi đầu ≤ 15 phút', active:true, metric:'first_response', match:'all', calendar:'biz',
+   conds:[{field:'origin', op:'in', value:['Zalo','Facebook','Messenger','TikTok']}], target:15, reminders:[], breachRisk:false},
+  {id:'p6', name:'Email – phản hồi đầu ≤ 4 giờ', active:true, metric:'first_response', match:'all', calendar:'biz',
+   conds:[{field:'origin', op:'eq', value:'Email'}], target:240, reminders:[], breachRisk:false}
+],
+
+/* Trường thông tin của case. Trường hệ thống: đổi nhãn / ẩn / bắt buộc. Trường tuỳ chỉnh: thêm, sửa, xoá, sắp xếp. */
+FIELD_CFG: {
+  subject:{label:'Tiêu đề', visible:true, required:true, lock:true},
+  store:{label:'Cửa hàng', visible:true, required:true, lock:true},
+  channel:{label:'Channel', visible:true, required:false},
+  group:{label:'Group case', visible:true, required:false},
+  orderNo:{label:'Mã đơn hàng (OMS)', visible:true, required:false},
+  item:{label:'Thông tin sản phẩm (khiếu nại chất lượng)', visible:true, required:false, lock:true},
+  description:{label:'Mô tả', visible:true, required:false}
+},
+CUSTOM_FIELDS: [
+  {key:'compensation', label:'Hình thức bồi hoàn', type:'select', options:['Hoàn tiền','Voucher','Đổi sản phẩm','Quà xin lỗi','Không bồi hoàn'], required:false, active:true, help:'Bắt buộc chọn trước khi Solved nếu bật "Bắt buộc"'},
+  {key:'refund_amount', label:'Số tiền hoàn / bồi hoàn (đ)', type:'number', options:[], required:false, active:true, help:''},
+  {key:'vip', label:'Khách VIP / KOL', type:'checkbox', options:[], required:false, active:true, help:'Dùng làm điều kiện SLA policy'},
+  {key:'contact_pref', label:'Kênh khách muốn được liên hệ lại', type:'select', options:['Gọi điện','Zalo','Email','SMS'], required:false, active:true, help:''},
+  {key:'callback_at', label:'Hẹn gọi lại lúc', type:'date', options:[], required:false, active:true, help:''}
 ],
 
 KB: [

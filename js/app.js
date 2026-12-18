@@ -321,6 +321,7 @@ function detectBrandStore(text, origin, oa, fallback) {
   if (st) return st.id;
   if (oa === 'Tops' || t.includes('tops')) return 's6';
   if (origin === 'GO! App') return 's10';
+  const ds = intStore(origin); if (ds) return ds;
   return 's1';
 }
 
@@ -347,7 +348,7 @@ function inboundRun({ custId, newCust, origin, oa, text, att, storeId, silent })
   }
   const cls = classify(text);
   const stId = detectBrandStore(text, origin, oa, storeId);
-  const c = newCaseObj({ customerId: cu.id, origin, oa, store: stId, channel: origin === 'GO! App' || origin === 'TikTok' ? 'Online' : 'Offline', type: cls.type, level: cls.level, group: cls.group, subject: text.split(/[.!?\n]/)[0].slice(0, 80) });
+  const c = newCaseObj({ customerId: cu.id, origin, oa, store: stId, channel: intChannel(origin) || (origin === 'GO! App' || origin === 'TikTok' ? 'Online' : 'Offline'), type: cls.type, level: cls.level, group: cls.group, subject: text.split(/[.!?\n]/)[0].slice(0, 80) });
   c.description = text; c.unread = true;
   sys(c, `Case tự động tạo từ ${origin}${oa ? ' (OA ' + oa + ')' : ''} qua Integration Hub`);
   c.messages.push({ id: uid('m'), dir: 'in', text, at: now(), author: cu.name, att: att ? [att] : [] });
@@ -360,7 +361,7 @@ function inboundRun({ custId, newCust, origin, oa, text, att, storeId, silent })
   const a = autoAssign();
   c.assignee = a;
   sys(c, a ? `Auto phân công cho ${user(a).name} (${S.sla.assignMode === 'rr' ? 'round-robin' : 'ít case nhất'})` : 'Không có agent online → vào hàng đợi chưa phân công');
-  if (!['Hotline', 'Google Review'].includes(origin)) autoReply(c, inWorkHours(now()) ? 'created_in' : 'created_off', now() + 1000);
+  if (!['Hotline', 'Google Review'].includes(origin) && !intAutoAckOff(origin)) autoReply(c, inWorkHours(now()) ? 'created_in' : 'created_off', now() + 1000);
   log(c, 'Tạo case', `Origin ${origin}, auto-classify: ${cls.rule ? cls.rule.name : 'không khớp'}`, 'Hệ thống');
   S.cases.push(c);
   pushNotif(`📥 Case mới #${c.id} (${origin}) giao cho ${a ? user(a).name : 'hàng đợi'}`, c.id, [a || 'manager'], silent);
@@ -469,7 +470,7 @@ function render() {
   const nav = NAV.find(n => n.id === r.page);
   if (nav && !allowed(nav)) { location.hash = '#/dashboard'; return; }
   const main = $('#main');
-  const pages = { dashboard: pgDashboard, inbox: pgInbox, cases: pgCases, case: pgCase, customers: pgCustomers, customer: pgCustomer, approvals: pgApprovals, reports: pgReports, kb: pgKB, templates: pgTemplates, settings: pgSettings };
+  const pages = { dashboard: pgDashboard, inbox: pgInbox, cases: pgCases, case: pgCase, customers: pgCustomers, customer: pgCustomer, approvals: pgApprovals, reports: pgReports, kb: pgKB, templates: pgTemplates, settings: pgSettings, integrations: pgIntegrations };
   main.innerHTML = (pages[r.page] || pgDashboard)(r);
   if (UI.drawer) renderDrawer(); else { const d = $('#drawer'); if (d) d.remove(); }
   const tl = $('.timeline'); if (tl) tl.scrollTop = tl.scrollHeight;
@@ -563,7 +564,7 @@ function pgDashboard() {
       <div class="card"><div class="card-h">${ic('alert')}Case cần chú ý <span class="right"><a href="#/cases?view=breach">Tất cả →</a></span></div>
         ${caseTable(open.filter(c => slaInfo(c).pct >= .75 || c.level === 3).sort((a, b) => slaInfo(b).pct - slaInfo(a).pct).slice(0, 6))}</div>
     </div>`;
-    if (r === 'admin') html += `<div class="card" style="margin-top:14px"><div class="card-h">${ic('link')}Trạng thái tích hợp <span class="right"><a href="#/settings">Cấu hình →</a></span></div><div class="card-b grid g4">${S.integrations.map(i => `<div class="int-card"><div class="lg" style="background:${i.color}">${i.short}</div><div><b>${esc(i.name)}</b><div class="small ${i.on ? '' : 'muted'}">${i.on ? '🟢 Connected' : '⚪ Chưa kết nối'}</div></div></div>`).join('')}</div></div>`;
+    if (r === 'admin') html += `<div class="card" style="margin-top:14px"><div class="card-h">${ic('link')}Trạng thái tích hợp <span class="right"><a href="#/integrations">Cấu hình tích hợp →</a></span></div><div class="card-b grid g4">${S.integrations.map(i => `<div class="int-card"><div class="lg" style="background:${i.color}">${esc(i.short)}</div><div><b>${esc(i.name)}</b><div class="small ${i.on ? '' : 'muted'}">${i.on ? '🟢 Connected' : '⚪ Chưa kết nối'}</div></div></div>`).join('')}</div></div>`;
   } else if (r === 'store' || r === 'storemgr') {
     const tasks = vis.filter(c => c.storeTask && isActive(c));
     const late = tasks.filter(c => c.storeTask.status !== 'Responded' && slaInfo(c).pct >= 1);
@@ -712,7 +713,7 @@ function pgKB() {
 /* pgTemplates → features.js (Macro / Auto-reply / Email template) */
 function pgSettings() {
   const t = UI.settingsTab;
-  const tabs = [['sla', 'SLA rule'], ['fields', 'Trường thông tin'], ['rules', 'Auto phân loại'], ['assign', 'Phân công'], ['types', 'Type Level 1–4'], ['users', 'User & phân quyền'], ['integrations', 'Tích hợp']];
+  const tabs = [['sla', 'SLA rule'], ['fields', 'Trường thông tin'], ['rules', 'Auto phân loại'], ['assign', 'Phân công'], ['types', 'Type Level 1–4'], ['users', 'User & phân quyền']];
   let body = '';
   if (t === 'sla') {
     body = slaSettings();
@@ -970,7 +971,7 @@ const A = {
   appeal: el => { const c = getCase(el.dataset.id); modal('Khách không đồng ý phương án', `<div class="banner info" style="margin:0 0 10px">Hướng dẫn khách: có thể chuyển khiếu nại tới Senior Complaint Resolution Team qua email crv.dvkh@ hoặc thư bảo đảm. Head of BrandCom + Store Manager review trong 1 ngày làm việc.</div><div class="field"><label>Lý do khách không đồng ý</label><textarea name="r" rows="3">Khách muốn được hoàn tiền 100% thay vì voucher.</textarea></div>`, 'Ghi nhận appeal', () => { c.appeal = { reason: mval('r'), at: now(), due: addBiz(now(), S.sla.end - S.sla.start) * 1 }; c.status = 'Open'; c.times.solved = null; sys(c, 'Ghi nhận appeal – giao Head of Brand & Comm + Store Manager review, thông báo DO'); log(c, 'Appeal', mval('r')); pushNotif(`⚖ Appeal case #${c.id} cần review trong 1 ngày làm việc`, c.id, ['head', 'storemgr'], true); save(); }); },
   'appeal-result': el => { const c = getCase(el.dataset.id); modal('Kết quả review appeal', `<div class="field"><label>Kết quả</label><textarea name="r" rows="3">Đồng ý hoàn tiền 100% cho khách, SSC CS gửi văn bản phản hồi chính thức.</textarea></div>`, 'Gửi', () => { c.appeal.result = mval('r'); c.appeal.resultAt = now(); sys(c, 'Kết quả review appeal: ' + mval('r')); log(c, 'Kết quả appeal', mval('r')); pushNotif(`⚖ Đã có kết quả review appeal case #${c.id} – gửi văn bản cho khách trong 1 ngày LV`, c.id, [c.assignee || 'manager'], true); save(); }); },
   spam: el => { const c = getCase(el.dataset.id); if (!confirm('Đánh dấu case #' + c.id + ' là Spam và đóng?')) return; c.type = ['Spam', 'Spam', '', '']; c.status = 'Closed'; c.times.closed = now(); c.times.solved = c.times.solved || now(); sys(c, 'Đánh dấu Spam – đóng case, không tính vào báo cáo khiếu nại'); log(c, 'Spam', ''); save(); render(); },
-  the1: el => { const c = getCase(el.dataset.id); const on = S.integrations.find(i => i.id === 'the1').on; if (!on) { toast('Tích hợp The1 (Salesforce) chưa kết nối – bật trong Cấu hình › Tích hợp', 'err'); return; } c.the1Ref = 'SF-' + Math.floor(100000 + Math.random() * 899999); sys(c, `↗ Đã chuyển case sang The1 CRM (Salesforce) – mã tham chiếu ${c.the1Ref}`); log(c, 'Chuyển The1', c.the1Ref); save(); render(); },
+  the1: el => { const c = getCase(el.dataset.id); const on = S.integrations.find(i => i.id === 'the1').on; if (!on) { toast('Tích hợp The1 (Salesforce) chưa kết nối – bật trong Cấu hình tích hợp', 'err'); return; } c.the1Ref = 'SF-' + Math.floor(100000 + Math.random() * 899999); sys(c, `↗ Đã chuyển case sang The1 CRM (Salesforce) – mã tham chiếu ${c.the1Ref}`); log(c, 'Chuyển The1', c.the1Ref); save(); render(); },
   'merge-dup': el => { const c = getCase(el.dataset.id); UI.selected = new Set([c.id, ...c.dup.filter(id => { const x = getCase(id); return x && isOpen(x); })]); A.merge(); },
   'new-case': el => {
     const cid = el.dataset.cust || '';

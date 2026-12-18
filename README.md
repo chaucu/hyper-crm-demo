@@ -25,4 +25,9 @@ Cập nhật v2:
 - Đổi vai trò (Agent, CS-CX Manager, Admin, Store CS, Store Manager, Head of Brand & Comm, President) ở góc trên bên phải
 - Nút ⚡ Giả lập: tạo tin nhắn / cuộc gọi đến và tua thời gian
 
+Cập nhật v3:
+- **Cấu hình tích hợp** (Admin): danh sách kênh tiếp nhận + hệ thống doanh nghiệp; thêm kênh mới (Instagram, Shopee, GrabMart, App Review, Lazada, email, web form, webhook tuỳ chỉnh) với xác thực, webhook / polling, xử lý tin đến, mapping trường; kiểm tra kết nối, gửi tin thử, bật / tắt, nhật ký
+- **Tạo mới báo cáo**: 5 bước (chỉ số → chia theo → lọc → kiểu hiển thị → lưu / chia sẻ / gửi email định kỳ), xem trước ngay, bấm vào số liệu để xem danh sách case; mẫu gợi ý và "Báo cáo của bạn" trên trang Báo cáo
+- **Trợ giúp người mới**: màn hình chào mừng, khung "Trang này dùng để làm gì?" trên mỗi trang, nút ? (việc hằng ngày theo vai trò, giải thích thuật ngữ, ý nghĩa màu), giải thích khi rê chuột lên trạng thái / Level / menu
+
 > Toàn bộ dữ liệu là giả lập, lưu trong trình duyệt (localStorage). Các tích hợp (Xorcom, Zalo, OMS…) chỉ được mô phỏng.

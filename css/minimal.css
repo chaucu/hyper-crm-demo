@@ -1,0 +1,162 @@
+/* Hyper CRM – giao diện tối giản (v4)
+   Lớp phủ lên app.css, chỉ có hiệu lực khi <html class="ui-min">.
+   Bỏ class này (nút "Giao diện" trên thanh trên cùng) là về giao diện cổ điển. */
+
+html.ui-min{
+  --bg:#fafafa; --card:#fff; --line:#ececec; --line-2:#f2f2f2;
+  --ink:#141414; --ink-2:#5c5c5c; --ink-3:#9a9a9a;
+  --radius:12px; --sidebar:216px; --topbar:58px;
+}
+html.ui-min body{font-family:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-size:13.5px;background:var(--bg);letter-spacing:-.003em}
+html.ui-min svg.ic{stroke-width:1.6}
+
+/* ---------- khung ---------- */
+html.ui-min .topbar{background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line-2)}
+html.ui-min .logo{font-weight:700;font-size:16px}
+html.ui-min .logo .mark{width:26px;height:26px;border-radius:7px;font-size:12px}
+html.ui-min .gsearch input{background:#f3f3f3;border-color:transparent;border-radius:10px}
+html.ui-min .gsearch input:focus{background:#fff;border-color:var(--line)}
+html.ui-min .clock{background:transparent;border-color:transparent;color:var(--ink-3)}
+html.ui-min .clock.shift{background:var(--amber-50);color:#8a4b00}
+html.ui-min .icon-btn{border-color:transparent;background:transparent}
+html.ui-min .icon-btn:hover{background:#f2f2f2}
+html.ui-min .help-btn{color:var(--ink-2);background:transparent;border-color:transparent}
+html.ui-min .persona{border-color:transparent;background:transparent}
+html.ui-min .persona:hover{background:#f2f2f2}
+
+html.ui-min .sidebar{background:var(--bg);border-right:0;padding:16px 12px}
+html.ui-min .nav a{font-weight:500;color:var(--ink-2);padding:7px 10px}
+html.ui-min .nav a:hover{background:#f0f0f0}
+html.ui-min .nav a.active{background:#fff;color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+html.ui-min .nav a.active svg{color:var(--red)}
+html.ui-min .nav .cnt{background:transparent;color:var(--ink-3);font-weight:500}
+html.ui-min .nav a.active .cnt{background:transparent}
+html.ui-min .nav .sec{font-size:10.5px;font-weight:600;color:#b5b5b5;margin:18px 10px 6px}
+html.ui-min .side-foot{display:none}
+
+html.ui-min .main{padding:calc(var(--topbar) + 24px) 32px 40px}
+html.ui-min .page-h{margin-bottom:18px}
+html.ui-min .page-h h1{font-size:22px;font-weight:600;letter-spacing:-.01em}
+html.ui-min .page-h .sub{font-size:12.5px}
+
+/* ---------- thẻ & nút ---------- */
+html.ui-min .card{border-color:var(--line-2);box-shadow:0 1px 2px rgba(0,0,0,.03)}
+html.ui-min .card-h{border-bottom:0;font-weight:600;padding:16px 18px 6px}
+html.ui-min .card-h svg{color:var(--ink-3)}
+html.ui-min .card-b{padding:12px 18px 18px}
+html.ui-min .btn{border-color:transparent;background:#f2f2f2;font-weight:500;border-radius:9px}
+html.ui-min .btn:hover{background:#e9e9e9}
+html.ui-min .btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+html.ui-min .btn.primary:hover{background:#333}
+html.ui-min .btn.ghost{background:transparent}
+html.ui-min .btn.ghost:hover{background:#f2f2f2}
+html.ui-min .btn.green{background:var(--green);color:#fff}
+html.ui-min .btn.green:hover{background:#15803d}
+html.ui-min .btn.purple{background:var(--purple);color:#fff}
+html.ui-min .btn.purple:hover{background:#6d28d9}
+html.ui-min .btn.dark{background:var(--ink);color:#fff}
+html.ui-min .btn:disabled:hover{background:#f2f2f2}
+html.ui-min .toggle{background:#dcdcdc}
+html.ui-min .toggle.on{background:var(--ink)}
+
+/* nhãn: chấm màu + chữ, bỏ nền */
+html.ui-min .badge{background:transparent!important;padding:0 2px;font-weight:500;font-size:12px;gap:5px}
+html.ui-min .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+html.ui-min .chan{font-weight:500}
+html.ui-min .chan i{width:16px;height:16px;border-radius:50%;font-size:9px}
+
+/* SLA: thanh mảnh, chữ màu */
+html.ui-min .sla .t{font-weight:600}
+html.ui-min .sla .bar{height:3px}
+html.ui-min .sla.br .t{background:transparent;color:var(--red);padding:0}
+
+/* bảng: thoáng, không kẻ nền tiêu đề */
+html.ui-min .tbl th{text-transform:none;letter-spacing:0;font-size:12px;font-weight:500;color:var(--ink-3);background:var(--card);border-bottom:1px solid var(--line-2);padding:10px 12px}
+html.ui-min .tbl td{padding:12px;border-bottom:1px solid var(--line-2)}
+html.ui-min .tbl tr:last-child td{border-bottom:0}
+html.ui-min .tbl tr.click:hover td{background:#fafafa}
+html.ui-min .tbl tr.sel td{background:#f6f6f6}
+html.ui-min .tbl .num{font-weight:600}
+
+/* KPI */
+html.ui-min .kpi{padding:16px 18px}
+html.ui-min .kpi .l{font-size:12px;color:var(--ink-3)}
+html.ui-min .kpi .l svg{display:none}
+html.ui-min .kpi .n{font-size:28px;font-weight:600;letter-spacing:-.02em}
+html.ui-min .kpi .s{color:var(--ink-3)}
+
+/* bộ lọc, tab, chip */
+html.ui-min .filters{border-bottom:0;padding:12px 16px}
+html.ui-min .filters select,html.ui-min .filters input,html.ui-min .field input,html.ui-min .field select,html.ui-min .field textarea,html.ui-min .inp{border-color:var(--line);border-radius:9px;padding:7px 10px}
+html.ui-min .field input:focus,html.ui-min .field select:focus,html.ui-min .field textarea:focus,html.ui-min .inp:focus,html.ui-min .filters input:focus{border-color:#bdbdbd;box-shadow:0 0 0 3px #f0f0f0}
+html.ui-min .field label{font-weight:500;color:var(--ink-3)}
+html.ui-min .views{padding:12px 16px 0}
+html.ui-min .views a{font-weight:500}
+html.ui-min .views a.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+html.ui-min .views a.active .c{color:#cfcfcf}
+html.ui-min .pill-tabs{border-bottom:1px solid var(--line-2);padding:0 14px}
+html.ui-min .pill-tabs a{font-weight:500}
+html.ui-min .pill-tabs a.active{color:var(--ink);border-color:var(--ink)}
+html.ui-min .pill-tabs a.active .cnt-pill{background:#f0f0f0;color:var(--ink)}
+html.ui-min .chip{border-color:transparent;background:#f2f2f2;font-weight:500}
+html.ui-min .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* thông báo trong trang */
+html.ui-min .banner{border:0!important;border-radius:9px}
+html.ui-min .banner.info{background:#f4f6fa;color:#334155}
+html.ui-min .help-strip{background:transparent;border:0;border-left:2px solid #d4d4d4;border-radius:0;color:var(--ink-2);padding:2px 0 2px 12px;font-size:12.5px}
+html.ui-min .help-strip>svg{display:none}
+html.ui-min .help-strip b{font-weight:600;color:var(--ink)}
+html.ui-min .help-strip .tip{color:var(--ink-3)}
+
+/* ---------- chi tiết case & inbox ---------- */
+html.ui-min .case-head{border-bottom-color:var(--line-2);padding:18px}
+html.ui-min .case-head .title{font-weight:600;font-size:18px}
+html.ui-min .actions{background:var(--card);border-bottom-color:var(--line-2);padding:10px 18px}
+html.ui-min .timeline{background:var(--card)}
+html.ui-min .msg .bubble{border-color:transparent;background:#f4f4f4}
+html.ui-min .msg.out .bubble{background:#eef2ff;border-color:transparent}
+html.ui-min .msg.note .bubble{background:#fff8e6;border-color:transparent}
+html.ui-min .msg.store .bubble{background:#f5f0ff;border-color:transparent}
+html.ui-min .sys span{background:transparent;color:var(--ink-3)}
+html.ui-min .composer{border-top-color:var(--line-2)}
+html.ui-min .composer textarea{border-color:var(--line);border-radius:10px}
+html.ui-min .side .sec{border-bottom-color:var(--line-2);padding:14px 18px}
+html.ui-min .side .sec h4{font-weight:600;letter-spacing:.02em;color:#b0b0b0}
+html.ui-min .conv{border-bottom-color:var(--line-2)}
+html.ui-min .conv.active{background:#f6f6f6;box-shadow:inset 2px 0 0 var(--ink)}
+html.ui-min .conv .nm{font-weight:600}
+html.ui-min .order,html.ui-min .int-card{border-color:var(--line-2)}
+
+/* ---------- modal, toast ---------- */
+html.ui-min .overlay{background:rgba(20,20,20,.35)}
+html.ui-min .modal{border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.18)}
+html.ui-min .modal-h{border-bottom:0;font-weight:600;padding:18px 20px 8px}
+html.ui-min .modal-b{padding:10px 20px 18px}
+html.ui-min .modal-f{border-top:0;padding:4px 20px 18px}
+html.ui-min .toast{border-radius:10px;background:#1f1f1f}
+html.ui-min .toast.ok{background:#1f1f1f}
+html.ui-min .toast.err{background:#9b1c1c}
+
+/* ---------- màn hình v3 ---------- */
+html.ui-min .int-sec{border-color:var(--line-2)}
+html.ui-min .int-sec h4{text-transform:none;letter-spacing:0;color:var(--ink);font-weight:600}
+html.ui-min .rb-step{border-bottom-color:var(--line-2);padding:16px 18px}
+html.ui-min .rb-num,html.ui-min .welcome-steps span,html.ui-min .help-daily span{background:var(--ink);font-weight:600}
+html.ui-min .rb-title{font-weight:600}
+html.ui-min .rb-opt{border-color:var(--line-2);border-radius:10px}
+html.ui-min .rb-opt.on{border-color:var(--ink);background:#fafafa;box-shadow:0 0 0 1px var(--ink) inset}
+html.ui-min .rb-opt.on svg{color:var(--ink)}
+html.ui-min .rb-ch{border-color:transparent;background:#f2f2f2;font-weight:500}
+html.ui-min .rb-ch.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+html.ui-min .rb-sentence{background:#f6f6f6;color:var(--ink-2)}
+html.ui-min .rb-kpi .n{color:var(--ink);font-weight:600}
+html.ui-min .rb-tile{border-color:var(--line-2)}
+html.ui-min .rb-tile:hover,html.ui-min .help-daily a:hover{border-color:var(--ink);background:#fafafa}
+html.ui-min .welcome-steps>div,html.ui-min .help-daily a{border-color:var(--line-2)}
+
+/* nút đổi giao diện */
+.ui-switch{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:12px;font-weight:600;color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.ui-switch:hover{background:var(--bg)}
+html.ui-min .ui-switch{border-color:transparent;background:transparent;font-weight:500}
+html.ui-min .ui-switch:hover{background:#f2f2f2}

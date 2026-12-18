@@ -78,7 +78,7 @@ render = function () {
   const out = _gRender.apply(this, arguments);
   if (!S) return out;
   const tr = $('.top-right');
-  if (tr && !tr.querySelector('[data-act="help"]')) tr.insertAdjacentHTML('afterbegin', `<button class="icon-btn help-btn" data-act="help" title="Hướng dẫn nhanh & giải thích thuật ngữ">${ic('help')}</button>`);
+  if (tr && !tr.querySelector('[data-act="help"]')) tr.insertAdjacentHTML('afterbegin', `<button class="ui-switch" data-act="ui-switch" title="Đổi giao diện – lựa chọn được nhớ trên trình duyệt này">${ic('grid')}${isMin() ? 'Tối giản' : 'Cổ điển'}</button><button class="icon-btn help-btn" data-act="help" title="Hướng dẫn nhanh & giải thích thuật ngữ">${ic('help')}</button>`);
   document.querySelectorAll('.nav a').forEach(a => { const n = NAV.find(x => '#/' + x.id === a.getAttribute('href')); if (n && NAV_HINT[n.id]) a.title = NAV_HINT[n.id]; });
   const page = parseRoute().page; const main = $('#main');
   if (main && !main.querySelector('.help-strip')) { const s = helpStrip(page); if (s) { const ph = main.querySelector('.page-h'); ph ? ph.insertAdjacentHTML('afterend', s) : main.insertAdjacentHTML('afterbegin', s); } }
@@ -119,7 +119,16 @@ function helpModal() {
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="help-welcome">Xem lại màn hình chào mừng</button><button class="btn sm" data-act="help-reset">Hiện lại hướng dẫn đã ẩn</button></div>`, null, null, { wide: true, noFocus: true });
 }
 
+/* giao diện Tối giản (mặc định) / Cổ điển – lưu riêng, không nằm trong dữ liệu demo nên Reset không ảnh hưởng */
+const isMin = () => document.documentElement.classList.contains('ui-min');
+function setUi(min) {
+  document.documentElement.classList.toggle('ui-min', min);
+  try { localStorage.setItem('hypercrm-ui', min ? 'min' : 'classic'); } catch (e) { /* ignore */ }
+  render(); toast(min ? 'Đã chuyển sang giao diện Tối giản' : 'Đã chuyển về giao diện Cổ điển', 'ok');
+}
+
 Object.assign(A, {
+  'ui-switch': () => setUi(!isMin()),
   help: () => helpModal(),
   'help-hide': el => { ux().helpOff[el.dataset.p] = true; save(); render(); toast('Đã ẩn. Bấm nút ? trên cùng để hiện lại.', 'ok'); },
   'help-go': el => { closeModal(); go(el.dataset.h); },
